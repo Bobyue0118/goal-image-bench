@@ -17,7 +17,7 @@
     "scope": "whole_embodiment",
     "gripper": "hold_measured"
   },
-  "task_sha256": "0246850f2aca9bbf21222803027dd7bc629c97749ed9987b9e18199bd3f8dbd3",
+  "task_sha256": "a2a298c50038ed60b00dde5f3ce03a3f0c287069049798e1584a3346cc121b38",
   "simulator_sha256": "733ffa36ef02e2b085b42122416424e3f17e8f3f3bf58aaabc52fba216186d66",
   "platform_sha256": "5523c27adc55e3f69ff816a40b4d69a5056a49737fe9051a5849344155e34e8b",
   "protocol": "gib.deployment.v2",
@@ -42,7 +42,7 @@
   "partial": {
     "initial": 0.0,
     "progress": 0.55,
-    "tick": 7158
+    "tick": 7675
   },
   "evaluation": {
     "task": "spice_caddy",

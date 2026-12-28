@@ -8,7 +8,7 @@ The first goal uses the live dual YAM view. The second shows the same completed 
 
 All nine bodies are dynamic under gravity. The tray rests freely on the tabletop. The tenon windows, key mortises and blind sockets use compound convex colliders with open passages. Keys have tapered shanks, and the two handle journals are smaller than the barrel. Glass, contents and cork form one sealed rigid body per jar. The grains do not pour and the stopper cannot be removed. The task uses the default Newton runtime.
 
-The reference uses five public synchronized `move_j` commands. The trajectory in `assets/trajectory.json` lists paired YAM joint targets and normalized jaw openings in execution order, grouped by operation. It first loads the jars, then slides the left board into place and inserts its key with an angled grasp. The left hand holds the handle in the first socket while the right hand slides the second board over the tray tenon and the free journal. Both arms release the assembly, the right hand inserts the last key and the arms return home.
+The reference uses five public synchronized `move_j` commands. The trajectory in `assets/trajectory.json` lists paired YAM joint targets and normalized jaw openings in execution order, grouped by operation. It first loads the jars, then slides the left board into place and inserts its key with an angled grasp. The key grasps face the cameras away from the two boards so that the wrist views remain clear. The left hand holds the handle in the first socket while the right hand slides the second board over the tray tenon and the free journal. Both arms release the assembly, the right hand inserts the last key and the arms return home.
 
 ## Progress
 
