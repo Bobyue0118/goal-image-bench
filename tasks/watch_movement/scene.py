@@ -28,8 +28,7 @@ def closeup(eye, target, focal):
     )
 
 
-CAMERAS = {
-    "initial": Camera((0.422, -0.142, 1.41), (0.022, -0.009, 0.060), (0, 1, 0), fx=1460, fy=1460),
+GOAL_CAMERAS = {
     "gear_train": closeup((0, -127, 791), (0, -1, 48), 1465),
     "bridge_and_socket": closeup((520, -117, 305), (115, -7, 59), 1840),
     "bridge_and_crown": closeup((208, -657, 927), (0, -14, 52), 2240),
@@ -53,7 +52,7 @@ def load(name):
 
 
 def setup(label: str) -> Scene:
-    scene = Scene(camera=CAMERAS[label])
+    scene = Scene(camera=None if label == "initial" else GOAL_CAMERAS[label])
     for name in ("bench", "case", *STOCK):
         layers, hulls, mass = load(name)
         fixed = name in ("bench", "case")

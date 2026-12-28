@@ -4,6 +4,8 @@ Assemble a 308 mm teaching model of a Swiss hand-wound movement on an inclined w
 
 ## Reading the pictures
 
+The initial image and live observations use the standard Franka station camera. The three goal views show the movement close up.
+
 1. **Gear train** exposes the wheel sizes, spoke patterns, finish and registration of four pairs of teeth. The steel winding pinion belongs in the small pocket on the right.
 2. **Bridge and socket** shows how the feet span the wheels and where the square side opening meets the winding pinion.
 3. **Bridge and crown** shows the finished movement. The four ruby settings each cover an upper pivot. The knurled crown is outside the rim.
