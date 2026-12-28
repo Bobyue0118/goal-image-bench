@@ -5,6 +5,7 @@ from functools import cache
 import numpy as np
 import trimesh as tm
 from craft import Craft
+from joinery import KEYS, SOCKETS, timbers
 from scipy.spatial.transform import Rotation
 
 from gib.sdk import Camera, Scene
@@ -20,11 +21,11 @@ PARTS = [
     ("attic", -73, 28, -16, 0, -130, 129, 39),
     ("crown", 89, 22, 22, 0, -130, 155, 21),
 ]
-# Main overhang, upper facade, floor and parapet heights, lower key, top socket.
+# Main overhang, upper facade, floor and parapet heights, lower plug, top socket.
 STOREYS = {
     "gallery": (188, 144, 98, 56, 12, 37, 86, 54, 70, 36),
-    "balcony": (158, 116, 78, 42, 11, 35, 62, 28, 54, 25),
-    "attic": (132, 96, 68, 30, 9, 26, 46, 18, 45, 18),
+    "balcony": (158, 116, 78, 42, 11, 35, 0, 0, 54, 32),
+    "attic": (132, 96, 68, 30, 9, 26, 0, 0, 45, 18),
 }
 
 
@@ -64,7 +65,11 @@ def shape(name):
             yield block(outward * 6.5, s * 41.5, 20, 32, 10, 29)
     elif name in STOREYS:
         w, d, a, b, f, h, k, key_depth, u, v = STOREYS[name]
-        yield block(0, 0, -6, 0, k, key_depth, 2)
+        if name not in KEYS:
+            yield block(0, 0, -6, 0, k, key_depth, 2)
+        for _, *dimensions in timbers(name, h, u, v):
+            yield block(*dimensions)
+        depth = 12 if name in SOCKETS else 8
         yield block(0, 0, 0, 3, w, d)
         yield block(0, 0, 3, f, a + 22, b + 23, -(d - b - 23) / 2)
         if name != "attic":
@@ -73,10 +78,10 @@ def shape(name):
                 yield block(s * (a + 19) / 2, 0, f, f + 6.7, 1.7, b + 20)
         if name == "gallery":
             yield block(0, -62.5, 4, 18, 22, 15)
-        yield block(0, 0, f, h - 8, a, b)
+        yield block(0, 0, f, h - depth, a, b)
         for s in (-1, 1):
-            yield block(0, s * (b + v) / 4, h - 8, h, a, (b - v) / 2)
-            yield block(s * (a + u) / 4, 0, h - 8, h, (a - u) / 2, v)
+            yield block(0, s * (b + v) / 4, h - depth, h, a, (b - v) / 2)
+            yield block(s * (a + u) / 4, 0, h - depth, h, (a - u) / 2, v)
     else:
         yield block(0, 0, -6, 0, 38, 12, 1.5)
         yield block(0, 0, 0, 3, 105, 69)
@@ -104,7 +109,8 @@ def model(name):
         art.wing(name)
     elif name in STOREYS:
         w, d, a, b, f, h, k, key_depth, u, v = STOREYS[name]
-        core = [parts[0], block(0, 0, 0, f - 1, a + 20, b + 20), block(0, 0, f - 1, h - 8, a - 12, b - 12)]
+        core = parts[:2] if name in KEYS else [parts[0]]
+        core += [block(0, 0, 0, f - 1, a + 20, b + 20), block(0, 0, f - 1, h - 12, a - 12, b - 12)]
         art.storey(name, STOREYS[name])
     else:
         core = [parts[0], block(0, 0, 0, 4, 75, 37), block(0, 0, 4, 21, 57, 12)]
@@ -118,23 +124,46 @@ def setup(label):
         "pavilion": Camera((0.50, -1.69, 0.338), (0, -0.13, 0.085), fx=5070, fy=5070),
         "mortises": Camera((-0.225, -0.445, 0.145), (-0.023, -0.151, 0.039), fx=2030, fy=2030),
         "joinery": Camera((-0.25, -0.54, 0.50), (0, -0.13, 0.029), fx=1860, fy=1860),
+        "keyways": Camera((0, -0.123, 0.285), (0, 0.032, 0.033), fx=895, fy=895),
+        "underside": Camera((0.032, -0.245, 0.126), (0, 0.036, 0.036), fx=1270, fy=1270),
         "terraces": Camera((0.135, 0.47, 0.316), (0, -0.135, 0.062), fx=1770, fy=1770),
     }[label]
     scene = Scene(camera=camera)
+    installed = {
+        "initial": 0,
+        "mortises": 4,
+        "joinery": 4,
+        "keyways": 0,
+        "underside": 0,
+        "terraces": 7,
+        "pavilion": 8,
+    }[label]
     for i, (name, x, y, r, X, Y, Z, g) in enumerate([("stone", 0, -130, 0, 0, -130, 0, 380)] + PARTS):
         mesh, parts, layers = model(name)
-        if i <= {"initial": 0, "mortises": 4, "joinery": 4, "terraces": 7, "pavilion": 8}[label]:
+        roll = 0
+        if i <= installed:
             x, y, z, r = X, Y, Z, 0
             if label == "mortises" and name == "west":
                 x -= 15
         else:
             z = -min(h.bounds[0, 2] for h in parts) * 1000 + 0.05
+        if label in ("keyways", "underside") and name in STOREYS:
+            # Display the two receivers and the two loose keys on the tabletop.
+            if label == "keyways":
+                x, y, r = {"gallery": (-92, 32, 0), "balcony": (88, 32, 0), "attic": (-262, -98, 0)}[name]
+            elif name != "gallery":
+                x, y, r = (-64 if name == "attic" else 59), 35, 90
+                roll, z = 180, STOREYS[name][5]
+        if label in ("keyways", "underside") and name in ("river", "portico"):
+            y, r = 144, 0
+        if label in ("keyways", "underside") and name == "crown":
+            x, y = 240, -108
         scene.mesh(
             name,
             mesh,
             hulls=parts,
             xyz=np.array([x, y, z]) * 0.001,
-            xyzw=Rotation.from_euler("z", r, degrees=True).as_quat(),
+            xyzw=Rotation.from_euler("xz", [roll, r], degrees=True).as_quat(),
             mass=g * 0.001,
             friction=0.75,
             fixed=name == "stone",

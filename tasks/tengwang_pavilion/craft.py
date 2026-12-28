@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh as tm
+from joinery import KEYS, SOCKETS, timbers
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
@@ -326,7 +327,9 @@ class Craft:
             for j in range(1 if name == "west" else 2):
                 centre = x + (j - 0.5) * 8 if name == "east" else x
                 for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
-                    self.tube("ochre", [(centre + 3.5 * a, -6.5, 32.1), (centre, 3.5 * b - 6.5, 32.1)], 0.38, 6)
+                    self.tube(
+                        "ochre", [(centre + 3.5 * a, -6.5, 32.1), (centre, 3.5 * b - 6.5, 32.1)], 0.38, 6
+                    )
             for j in range(3):
                 self.box("vermilion", s * 55.93, -3.5 - j * 3, 24, 0.16, 1.6, 8)
             for j in range(2):
@@ -404,11 +407,35 @@ class Craft:
                     10 if side % 2 == 0 else 7,
                 )
         self.frame()
-        # Open socket through the top of the storey.
+        # Cedar-lined socket. The metal pins mark the projecting cheeks.
+        depth = 12 if name in SOCKETS else 8
         for s in (-1, 1):
-            self.box("cedar", 0, s * (v / 2 + 1), h - 4, a - 6, 2, 8)
-            self.box("cedar", s * (u / 2 + 1), 0, h - 4, 2, v, 8)
-        self.box("lacquer", 0, 0, h - 8.5, u + 1, v + 1, 1)
+            self.box("cedar", 0, s * (v / 2 + 1), h - depth / 2, a - 6, 2, depth)
+            self.box("cedar", s * (u / 2 + 1), 0, h - depth / 2, 2, v, depth)
+        self.box("lacquer", 0, 0, h - depth - 0.5, u + 1, v + 1, 1)
+        for finish, x, y, bottom, top, width, length in timbers(name, h, u, v):
+            coat = 0.12 if bottom < 0 else 0
+            self.box(finish, x, y, (bottom + top) / 2, width + coat, length + coat, top - bottom + coat)
+            if finish == "vermilion":
+                self.box("ochre", x, y, top, width - 1, 0.36, 0.1)
+                for s in (-1, 1):
+                    q = x + s * (width / 2 - 2)
+                    self.tube("brass", [(q, y, top), (q, y, top + 0.18)], 0.79)
+        if name in KEYS:
+            # Timber soffit and visible T-shaped foot.
+            self.box("cedar", 0, 0, (f - 1) / 2, dw + 5, dd + 5, f - 0.8)
+            _, length, width, _ = KEYS[name]
+            for s in (-1, 1):
+                self.box("lacquer", s * (dw / 2 - 1), 0, -0.10, 2, dd + 5, 0.16)
+                self.box("lacquer", 0, s * (dd / 2 - 1), -0.10, dw + 5, 2, 0.20)
+                self.box("ochre", 0, s * (width / 2 - 1), -10.08, length - 2, 0.4, 0.05)
+                # Painted geometric medallions on the two ceiling panels.
+                xx = s * (dw + length) / 4
+                for radius, col in ((7.5, "lacquer"), (6.6, "ochre"), (3.3, "ochre")):
+                    theta = np.linspace(0, 2 * np.pi, 9)
+                    self.tube(
+                        col, np.c_[xx + radius * np.cos(theta), radius * np.sin(theta), theta * 0 - 0.1], 0.2
+                    )
         if name == "gallery":
             # Sloping pediment over the entrance porch.
             for s in (-1, 1):
