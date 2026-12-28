@@ -1,6 +1,31 @@
 """Seat the five modules, close the bridge and insert the square winding stem."""
 
-from layout import GOAL, ORIGIN, STOCK
+import numpy as np
+from layout import GOAL, ORIGIN, SEATS, STOCK, attitude
+from scipy.spatial.transform import Rotation
+
+
+def transport(name, height, width):
+    start = np.array(STOCK[name])
+    target = np.add(ORIGIN, GOAL[name]) + [0, 0, height]
+    r = attitude(name)
+    top = Rotation.from_euler("x", 180, degrees=True)
+
+    def pose(z):
+        return [*((start + r.apply([0, 0, height + z])) / 1000), *(r * top).as_quat(scalar_first=True)]
+
+    yield move((*start[:2], 185))
+    yield gap(width + 12)
+    yield dict(tool="move_l", points=[pose(54), pose(18), pose(0)])
+    yield gap(width - 14)
+    yield dict(
+        tool="move_l",
+        points=[pose(22), pose(50), pose(82), [start[0] / 1000, start[1] / 1000, 0.192, 0, 1, 0, 0]],
+    )
+    a, b, c = target
+    yield move((a, b, 183), (a, b, c + 12), (a, b, c + 0.6))
+    yield gap(width + 10)
+    yield move((a, b, 176))
 
 
 def move(*points):
@@ -22,6 +47,9 @@ def actions():
         ("bridge", 102, 29),
         ("crown", 0, 34),
     ):
+        if name in SEATS:
+            yield from transport(name, height, width)
+            continue
         x, y, z = STOCK[name]
         a, b, c = (o + q for o, q in zip(ORIGIN, GOAL[name]))
         if name == "bridge":

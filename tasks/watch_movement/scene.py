@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from layout import GOAL, ORIGIN, STOCK
+from layout import GOAL, ORIGIN, SEATS, STOCK, attitude
 from PIL import Image
 
 from gib.sdk import Camera, Scene
@@ -56,7 +56,14 @@ def setup(label: str) -> Scene:
         else:
             xyz = np.add(ORIGIN, GOAL[name])
         scene.mesh(
-            name, **layers[0], xyz=np.multiply(0.001, xyz), fixed=fixed, friction=0.55, mass=mass, hulls=hulls
+            name,
+            **layers[0],
+            xyzw=attitude(name).as_quat() if label == "initial" and name in SEATS else (0, 0, 0, 1),
+            xyz=np.multiply(0.001, xyz),
+            fixed=fixed,
+            friction=0.55,
+            mass=mass,
+            hulls=hulls,
         )
         for layer in layers[1:]:
             scene.visual(name, **layer)
