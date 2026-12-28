@@ -6,3 +6,6 @@ time_limit_s = 900
 
 [images]
 goals = ["open", "closed", "rattle", "reverse"]
+
+[submission]
+evaluation = "261228-163612-rainbow_rattle-eval-codex-ce17f953b28d"
