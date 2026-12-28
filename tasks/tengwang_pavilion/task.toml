@@ -6,3 +6,6 @@ time_limit_s = 900
 
 [images]
 goals = ["pavilion", "mortises", "joinery", "keyways", "underside", "terraces"]
+
+[submission]
+evaluation = "261228-163449-tengwang_pavilion-eval-codex-8ee46d3c8b2a"
