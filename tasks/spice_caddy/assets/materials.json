@@ -1,0 +1,137 @@
+{
+  "left_end": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.43
+  },
+  "right_end": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.43
+  },
+  "left_key": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.37
+  },
+  "right_key": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.37
+  },
+  "tray": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.35
+  },
+  "handle": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "metallic": 0.0,
+    "roughness": 0.32
+  },
+  "pepper_glass": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.043,
+    "metallic": 0.0
+  },
+  "pepper_cork": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.74,
+    "metallic": 0.0
+  },
+  "pepper_fill": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.72,
+    "metallic": 0.0
+  },
+  "salt_glass": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.043,
+    "metallic": 0.0
+  },
+  "salt_cork": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.74,
+    "metallic": 0.0
+  },
+  "salt_fill": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.33,
+    "metallic": 0.0
+  },
+  "paprika_glass": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.043,
+    "metallic": 0.0
+  },
+  "paprika_cork": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.74,
+    "metallic": 0.0
+  },
+  "paprika_fill": {
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.86,
+    "metallic": 0.0
+  }
+}
