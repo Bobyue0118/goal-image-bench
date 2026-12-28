@@ -116,6 +116,27 @@ class Packages(unittest.TestCase):
 
 
 class Contract(unittest.TestCase):
+    def test_yam_gripper_materials_preserve_triangles(self):
+        import newton as nt
+        from yam_arena import YAM_URDF
+
+        from gib.runtime.yam import gripper_surfaces
+
+        for name in ("gripper", "tip_left", "tip_right"):
+            xyz = read_stl(YAM_URDF.parent / "assets" / (name + ".stl")).reshape(-1, 3)
+            source = nt.Mesh(xyz, np.arange(len(xyz)), compute_inertia=False)
+            body, detail = gripper_surfaces(name, source)
+            self.assertLess(max(body.color), 0.3)
+            for part in (body, detail):
+                np.testing.assert_array_equal(part.vertices, source.vertices)
+            faces = np.concatenate([part.indices.reshape(-1, 3) for part in (body, detail)])
+            np.testing.assert_array_equal(faces[faces[:, 0].argsort()], source.indices.reshape(-1, 3))
+            if name == "gripper":
+                self.assertGreater(detail.metallic, body.metallic)
+            else:
+                self.assertGreater(detail.roughness, body.roughness)
+                self.assertLess(detail.texture.max(), 85)
+
     def test_yam_cover_normals(self):
         # Inward-facing triangles on these flat panels show up as dark speckles.
         for link, center in (("link2", 0.0), ("link3", -0.060)):

@@ -32,9 +32,74 @@ def robot_digest():
     return digest.hexdigest()
 
 
+def gripper_surfaces(link, mesh):
+    """Separate the 4310 CAD faces for rendering, without displacing contact surfaces."""
+    vertices = mesh.vertices.reshape(-1, 3)
+    faces = mesh.indices.reshape(-1, 3)
+    # Coordinates below are millimetres in the original I2RT STL files.
+    tri = vertices[faces] * 1000
+    if link == "gripper":
+        # The two exposed 9 mm steel guides straddle the motor centre line.
+        x, y, z = np.moveaxis(tri, -1, 0)
+        rail = (np.abs(np.abs(x - 14) - 22.5) <= 4.51) & (np.abs(y - 46.4) < 45.5)
+        detail = (rail & (z <= -123.89) & (z >= -130.41)).all(axis=1)
+        base = (0.19, 0.195, 0.2)
+        accent = (0.79, 0.79, 0.78)
+        material = dict(roughness=0.31, metallic=0.75)
+    else:
+        # The inside of each triangular jaw has a tapered grip face and a flat tip.
+        inward = 1 if link == "tip_left" else -1
+        edge = 46.917 if inward == 1 else 45.881
+        depth = inward * (edge - tri[:, :, 1])
+        height = -tri[:, :, 2]
+        taper = (203.45 - height) * 0.0605
+        detail = ((height >= 146) & (np.abs(depth - np.maximum(taper, 0)) < 0.04)).all(axis=1)
+        base = (0.262, 0.267, 0.275)
+        accent = (1.0, 1.0, 1.0)
+        # Fine diamond tread in surface coordinates. The contact mesh stays flat.
+        a, b = np.indices((128, 128))
+        ridge = np.minimum((a + b) % 32, (a - b) % 32)
+        tread = np.where(ridge < 4, 32, np.where(ridge < 8, 77, 54)).astype(np.uint8)
+        material = dict(
+            roughness=0.73,
+            metallic=0.0,
+            texture=np.repeat(tread[:, :, None], 3, axis=2),
+            uvs=vertices[:, [0, 2]] / 0.008,
+        )
+    if not detail.any() or detail.all():
+        raise ValueError(f"Unexpected I2RT gripper surface on {link}")
+    body = nt.Mesh(
+        vertices,
+        faces[~detail].ravel(),
+        color=base,
+        roughness=0.49,
+        metallic=0.22 if link == "gripper" else 0.04,
+        compute_inertia=False,
+    )
+    insert = nt.Mesh(vertices, faces[detail].ravel(), color=accent, compute_inertia=False, **material)
+    return body, insert
+
+
 def covers(b, links):
-    """Station link2/3 covers replace the plain visual meshes. Leave the URDF hulls intact."""
+    """Apply the station covers and gripper finishes to visuals only."""
     cfg = b.ShapeConfig(density=0, has_shape_collision=False, has_particle_collision=False)
+    for link in ("gripper", "tip_left", "tip_right"):
+        ids = [links[side + "/" + link] for side in SIDES]
+        shapes = [
+            i
+            for i, body in enumerate(b.shape_body)
+            if body in ids and b.shape_flags[i] & nt.ShapeFlags.VISIBLE
+        ]
+        if len(shapes) != len(ids):
+            raise ValueError(f"Expected one visual per YAM {link}")
+        body, insert = gripper_surfaces(link, b.shape_source[shapes[0]])
+        for i in shapes:
+            if b.shape_flags[i] != nt.ShapeFlags.VISIBLE:
+                raise ValueError("Cannot replace a collision mesh")
+            b.shape_source[i], b.shape_color[i] = body, body.color
+            b.add_shape_mesh(
+                b.shape_body[i], xform=b.shape_transform[i], mesh=insert, color=insert.color, cfg=cfg
+            )
     for link, parts in station.ARM_PARTS.items():
         ids = [links[side + "/" + link] for side in SIDES]
         for i, body in enumerate(b.shape_body):
