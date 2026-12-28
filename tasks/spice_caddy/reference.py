@@ -1,4 +1,4 @@
-"""Stop for feedback between operations while keeping each handoff continuous."""
+"""Pause between placements and after closing the fingers on a resting part."""
 
 import json
 from pathlib import Path
@@ -6,11 +6,23 @@ from pathlib import Path
 
 def actions():
     stages = json.loads((Path(__file__).parent / "assets" / "trajectory.json").read_text())
-    for group in (
-        ("pepper", "salt", "paprika"),
-        ("fit_left_end", "key_left"),
-        ("lift_handle", "seat_handle"),
-        ("fit_right_end", "release"),
-        ("key_right", "home"),
+
+    def pair(name, split):
+        return stages[name][:split], stages[name][split:]
+
+    grasp_left, seat_left = pair("fit_left_end", 11)
+    grasp_handle, lift_handle = pair("lift_handle", 11)
+    grasp_right, seat_right = pair("fit_right_end", 10)
+    for points in (
+        stages["pepper"] + stages["salt"],
+        stages["paprika"] + grasp_left,
+        seat_left,
+        stages["key_left"],
+        grasp_handle,
+        lift_handle + stages["seat_handle"],
+        grasp_right,
+        seat_right + stages["release"],
+        stages["key_right"],
+        stages["home"],
     ):
-        yield {"tool": "move_j", "points": [pair for stage in group for pair in stages[stage]]}
+        yield {"tool": "move_j", "points": points}

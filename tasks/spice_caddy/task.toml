@@ -1,12 +1,9 @@
 [task]
 id = "spice_caddy"
 name = "Assemble a wooden spice caddy"
-version = "0.1.0"
+version = "0.2.0"
 station = "dual_yam"
 time_limit_s = 900
 
 [images]
 goals = ["assembled", "detail", "right_end"]
-
-[submission]
-evaluation = "261228-125924-spice_caddy-eval-codex-faa70e892bc2"
