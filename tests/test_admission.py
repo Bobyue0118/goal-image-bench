@@ -122,6 +122,52 @@ class Admission(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_packet(self.task)
 
+    def test_pack_freeze_and_dispatch_without_live_model(self):
+        import subprocess
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from gib.registry.evidence import identity
+        from gib.registry.release import run_suite
+
+        task = self.task.path
+        (task / "score.py").write_text(
+            "def score(record,goals): return dict(progress=record.last['progress'])"
+        )
+        entry = identity(self.task, digest())
+        write_json(self.run / "verification.json", dict(self.verification, **entry))
+        launch = self.run / "entry.json"
+        write_json(launch, dict(read(launch), **entry))
+        write_json(self.run / "goals.json", {"final": {}})
+        (self.run / "frames.jsonl").write_text('{"tick":0,"progress":0.4}\n')
+
+        def cli(*args):
+            return subprocess.check_output(
+                [sys.executable, "-IB", "-m", "gib.cli", *args], cwd=self.run.parent, text=True
+            )
+
+        cli("pack", task, "--run", self.run)
+        cli("check", task, "--submission")
+        release = Path(cli("freeze", "--root", self.root).strip().splitlines()[-1])
+        args = SimpleNamespace(release=release, root=self.root, fast=True, model=ASTRA)
+        output = self.run / "suite"
+        output.mkdir()
+
+        def evaluate(argv, *, stdout, check):
+            self.assertTrue(check)
+            self.assertEqual(argv[4:], ["eval", str(task), "--model", ASTRA, "--fast"])
+            print(self.run, file=stdout)
+            write_json(self.run / "report.json", dict(valid=True))
+
+        with patch("subprocess.run", side_effect=evaluate) as process:
+            run_suite(args, output)
+            self.assertEqual(read(output / "results.json")[0]["task"], self.task.id)
+            write_json(release, dict(read(release), platform_sha256="0" * 64))
+            with self.assertRaisesRegex(ValueError, "platform_sha256"):
+                run_suite(args, output)
+            process.assert_called_once()
+
     def test_renderer_is_mandatory(self):
         packet = submission(self.run, self.verification, self.entry)
         self.assertEqual(packet["renderer"], "IsaacSimRTX")

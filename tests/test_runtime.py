@@ -51,6 +51,85 @@ class RuntimeTests(unittest.TestCase):
                     np.testing.assert_allclose(c.wrist_forces(), np.eye(len(c.wrists))[i] * 10, atol=0.03)
             self.assertEqual(self.events, [])
 
+    def test_opposing_loads_do_not_cancel_across_wrists(self):
+        r = self.robot("dual_yam")
+        for _ in range(30):
+            r.advance()
+        links = [r.sim.world.links[side + "/gripper"] for side in ("left", "right")]
+        for _ in range(120):
+            for state in (r.sim.a, r.sim.b):
+                state.body_f.numpy()[links, 0] = [10, -10]
+            r.advance()
+        np.testing.assert_allclose(r.controller.wrist_forces(), [10.0, 10.0], atol=0.03)
+
+    def test_batch_interruption_and_deadline(self):
+        from simple_rua.environment import TaskSpec
+        from simple_rua.recording.driver import TargetDriver
+        from simple_rua.tools.bridge import Bridge
+
+        for limit in (0.2, 0.012):
+            with self.subTest(limit=limit):
+                r = self.robot("dual_yam")
+                c = r.controller
+                rgb = np.zeros((4, 4, 3), dtype=np.uint8)
+                spec = TaskSpec(
+                    "test",
+                    "Exercise whole-robot protection.",
+                    {},
+                    rgb,
+                    30,
+                    tools=resolve("dual_yam").tools,
+                    metadata=dict(physics_hz=250, time_limit_s=limit),
+                )
+                env = SimpleNamespace(
+                    spec=spec,
+                    render_sample=lambda _: rgb,
+                    public_state=lambda state: state,
+                    evaluate=lambda row, seconds: None,
+                )
+                source = SimpleNamespace(before=lambda *a: 0, after=lambda *a: None)
+                driver = TargetDriver(env, source)
+                driver.stop = c.stop
+                driver.runtime = r
+                c.output = driver
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                (root / "obs").mkdir()
+                log = []
+                bridge = driver.bridge = Bridge(
+                    root, driver, lambda kind, **kw: log.append((kind, kw)), False, driver=driver
+                )
+
+                def append(frame, publish):
+                    frame.host["frame"] = driver.frame - 1
+                    publish(frame)
+
+                driver.recorder = SimpleNamespace(append=append)
+                append(driver.sample(), bridge.publish)
+                joints = c.measure()["joint_pos"]
+                joints[0] += 0.4
+                move = dict(tool="move_j", points=[joints])
+                with patch.object(c, "wrist_forces", return_value=np.array([51.0, 0.0])):
+                    result = bridge.call("execute", dict(actions=[move, move]))
+                self.assertEqual(r.step, 1)
+                triggers = [kw["data"] for kind, kw in log if kind == "safety.trigger"]
+                self.assertEqual(len(triggers), 1)
+                self.assertEqual(
+                    (triggers[0]["at_ms"], triggers[0]["source_ms"], triggers[0]["call"]), (2, 0, 1)
+                )
+                self.assertIsNone(driver.motion_call)
+                if driver.timed_out:
+                    self.assertEqual(driver.now, 12_000_000)
+                    self.assertTrue(r.safety.active)
+                    self.assertIn("error", result)
+                    self.assertFalse(any(k == "safety.end" for k, _ in log))
+                else:
+                    self.assertEqual(limit, 0.2)
+                    self.assertIn("interrupted", result["data"]["error"])
+                    safety = result["data"]["state"]["safety"]
+                    self.assertEqual(safety["status"], "blocked")
+                    self.assertEqual(safety["arms"], ["left"])
+                    self.assertGreaterEqual(bridge.latest.target_ns, safety["end_ms"] * 10**6)
+
     def test_physical_overload(self):
         for name in OFFICIAL:
             with self.subTest(station=name):

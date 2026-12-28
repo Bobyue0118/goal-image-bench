@@ -108,6 +108,16 @@ class Packages(unittest.TestCase):
         with self.assertRaises(ValueError):
             load(self.folder)
 
+    def test_scoring_prefix_hides_future_protection(self):
+        from gib.validation.scoring import Record
+
+        frames = [dict(seconds=0.004 * n, tick=n) for n in range(3)]
+        events = [dict(time_ns=n * 10**6) for n in (2, 4, 6)]
+        for name, rows in (("frames", frames), ("events", events)):
+            (self.folder / (name + ".jsonl")).write_text("".join(json.dumps(row) + "\n" for row in rows))
+        for stop, count in ((1, 0), (2, 2), (3, 3)):
+            self.assertEqual(Record(self.folder, stop).events, tuple(events[:count]))
+
     def test_progress(self):
         folder = self.folder
         write_json(folder / "goals.json", {})
