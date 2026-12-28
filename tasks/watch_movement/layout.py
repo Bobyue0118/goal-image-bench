@@ -11,7 +11,7 @@ STOCK = {
     "centre": (-336, -14, 57),
     "third": (-210, -193, 53),
     "fourth": (205, 181, 52),
-    "escape": (-47, 201, 56),
+    "escape": (-55, 225, 56),
     "pinion": (389, 79, 24),
     "bridge": (226, -90, -16),
     "crown": (345, 180, 36),
@@ -25,7 +25,7 @@ SEATS = {
     "centre": (24, -26, -56),
     "third": (-39, -23, 74),
     "fourth": (81, -23, -45),
-    "escape": (-62, 24, 96),
+    "escape": (-84, 24, 118),
 }
 YAW = {"pinion": -34, "bridge": 38, "crown": 29}
 
@@ -36,3 +36,17 @@ def attitude(name):
     if name in SEATS:
         return Rotation.from_euler("ZXZ", SEATS[name], degrees=True)
     return Rotation.from_euler("z", YAW[name], degrees=True)
+
+
+TILT = (19, -14, 28)
+LIFT = 94
+
+
+def fixture():
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.from_euler("xyz", TILT, degrees=True)
+
+
+def mounted(local):
+    return fixture().apply(local) + (ORIGIN[0], ORIGIN[1], ORIGIN[2] + LIFT)

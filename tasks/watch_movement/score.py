@@ -44,9 +44,11 @@ def square_fit(position, axes, planes, half_width):
 def score(record, goals):
     goal = goals["bridge_and_crown"]
     last = record.last["poses"]
-    pos = {k: np.multiply(v[:3], 1000) for k, v in last.items()}
-    rot = {k: Rotation.from_quat(v[3:]).as_matrix() for k, v in last.items()}
-    target = {k: np.multiply(v[:3], 1000) for k, v in goal.items()}
+    # Bearing depths, alignment and tooth phase are measured in the case frame.
+    local = Rotation.from_quat(goal["bridge"][3:]).inv()
+    pos = {k: local.apply(v[:3]) * 1000 for k, v in last.items()}
+    rot = {k: (local * Rotation.from_quat(v[3:])).as_matrix() for k, v in last.items()}
+    target = {k: local.apply(v[:3]) * 1000 for k, v in goal.items()}
     free = released(record)
 
     def at(name, offset):

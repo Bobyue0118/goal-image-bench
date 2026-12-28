@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from layout import GOAL, ORIGIN, STOCK, attitude
+from layout import GOAL, ORIGIN, STOCK, attitude, fixture, mounted
 from PIL import Image
 
 from gib.sdk import Camera, Scene
@@ -16,11 +16,23 @@ FINISHES = {
     "circular": (104, 0, 0),
     "geneva": (256, 36, -24),
 }
+
+
+def closeup(eye, target, focal):
+    return Camera(
+        tuple(mounted(eye) * 0.001),
+        tuple(mounted(target) * 0.001),
+        tuple(fixture().apply([0, 0, 1])),
+        fx=focal,
+        fy=focal,
+    )
+
+
 CAMERAS = {
-    "initial": Camera((0.022, -0.49, 1.376), (0.022, -0.009, 0.043), fx=1460, fy=1460),
-    "gear_train": Camera((0, -0.155, 0.799), (0, -0.029, 0.056), fx=1465, fy=1465),
-    "bridge_and_socket": Camera((0.52, -0.145, 0.313), (0.115, -0.035, 0.067), fx=1840, fy=1840),
-    "bridge_and_crown": Camera((0.208, -0.685, 0.935), (0, -0.042, 0.060), fx=2240, fy=2240),
+    "initial": Camera((0.422, -0.142, 1.41), (0.022, -0.009, 0.060), (0, 1, 0), fx=1460, fy=1460),
+    "gear_train": closeup((0, -127, 791), (0, -1, 48), 1465),
+    "bridge_and_socket": closeup((520, -117, 305), (115, -7, 59), 1840),
+    "bridge_and_crown": closeup((208, -657, 927), (0, -14, 52), 2240),
 }
 
 
@@ -42,24 +54,26 @@ def load(name):
 
 def setup(label: str) -> Scene:
     scene = Scene(camera=CAMERAS[label])
-    for name in ("bench", *STOCK):
+    for name in ("bench", "case", *STOCK):
         layers, hulls, mass = load(name)
-        fixed = name == "bench"
+        fixed = name in ("bench", "case")
         stock = (
             label == "initial"
             or (label == "gear_train" and name in ("bridge", "crown"))
             or (label == "bridge_and_socket" and name == "crown")
         )
-        if fixed:
-            xyz = ORIGIN
+        if name == "bench":
+            xyz, quat = ORIGIN, (0, 0, 0, 1)
+        elif name == "case":
+            xyz, quat = mounted((0, 0, 0)), fixture().as_quat()
         elif stock:
-            xyz = STOCK[name]
+            xyz, quat = STOCK[name], attitude(name).as_quat()
         else:
-            xyz = np.add(ORIGIN, GOAL[name])
+            xyz, quat = mounted(GOAL[name]), fixture().as_quat()
         scene.mesh(
             name,
             **layers[0],
-            xyzw=attitude(name).as_quat() if not fixed and stock else (0, 0, 0, 1),
+            xyzw=quat,
             xyz=np.multiply(0.001, xyz),
             fixed=fixed,
             friction=0.55,
