@@ -78,48 +78,64 @@ def strike():
 
 
 def launch():
-    """Pick the boat by the keel and lower it cabin-first onto the timber stand."""
+    """Lift the packet off its broadside and turn its cabin down onto the stand."""
 
-    def lifter(y, z, w=32, x=0):
-        return pose(LEFT, [x, y, z], down(LEFT), w)
+    def carry(y, z, angle=-90, gap=8, x=0):
+        r = R.from_euler("x", angle - 90, degrees=True) * R.from_euler("z", 90, degrees=True)
+        seed = [-1.4, 2, 0.68, 1.4, -1.4, np.pi / 2] if angle > -35 else None
+        return pose(LEFT, [x, y, z], r, gap, seed)
 
     yield dict(
         tool="move_j",
         points=[
-            lifter(-146, 176, 63),
-            lifter(-146, 106, 63),
-            lifter(-146, 58, 63),
-            lifter(-146, 48, 63),
-            lifter(-146, 46, 63),
-            lifter(-146, 46),
-            lifter(-146, 46),
-            lifter(-146, 75),
-            lifter(-146, 138),
-            lifter(-146, 159),
-            lifter(-85, 159),
-            lifter(-34, 159),
-            lifter(-1, 154),
-            lifter(0, 141, x=3),
-            lifter(0, 136, x=3),
-            lifter(0, 136, x=3),
-            lifter(0, 136, 60, x=3),
-            lifter(-1, 153, 60),
-            lifter(-32, 174, 60, -48),
+            carry(-135, 180, -90, 38),
+            carry(-135, 109, -90, 38),
+            carry(-135, 72, -90, 33),
+            carry(-135, 59, -90, 33),
+            carry(-135, 59),
+            carry(-135, 59),
+            carry(-135, 112),
+            carry(-118, 163),
+            carry(-112, 170, -75),
+            carry(-103, 170, -55),
+            carry(-100, 170, -35),
+            carry(-100, 170, -15),
+            carry(-95, 170, -9),
+            carry(-90, 170, -5),
+            carry(-90, 170, -3),
+            carry(-90, 170, -1),
+            carry(-100, 170, 0),
+            carry(-94, 145, 0, x=-3),
+            carry(-81, 126, 0, x=-5),
+            carry(-69, 119, 0, x=-5),
+            carry(-53, 111, 0, 8, -5),
+            carry(-53, 111, 0, 8, -5),
+            carry(-53, 111, 0, 33, -5),
+            carry(-64, 111, 0, 33),
+            carry(-100, 120, 0, 33),
+            carry(-108, 253, 0, 33),
             HOME + HOME,
         ],
     )
 
 
-def pair(x, y, z, w=46, a=0):
+def pair(x, y, z, w=46, a=0, yaw=0, pivot=0):
     """Synchronized mirrored TCP targets, with the two wrists leaning apart."""
-    return pose(LEFT, [-x, y, z], down(LEFT, -a), w)[:7] + pose(RIGHT, [x, y, z], down(RIGHT, a), w)[7:]
+
+    def one(side):
+        r = R.from_euler("z", side * yaw, degrees=True)
+        off = r.apply([side * (x - pivot), 0, 0])
+        return pose(side, np.array([side * pivot, y, z]) + off, r * down(side, side * a), w)
+
+    return one(LEFT)[:7] + one(RIGHT)[7:]
 
 
 def seats():
     """Fit the springers together, leaving the centre clear for the inverted hull."""
 
     def splay(x, y, z, w=46, a=0):
-        return pair(x, y, z, w, 10 + a)
+        yaw = 38 if y == -148 else 17 if y == -139 else 0
+        return pair(x, y, z, w, 10 + a, yaw, 142 if y == -148 else x)
 
     yield dict(
         tool="move_j",
@@ -159,18 +175,18 @@ def arch():
         tool="move_j",
         points=[
             pair(142, 65, 218, 84, 22),
-            pair(137, 118, 171, 84, 22),
-            pair(137, 118, 108, 84),
-            pair(137, 118, 62, 84),
-            pair(137, 118, 34, 84),
-            pair(137, 118, 24, 79),
-            pair(137, 118, 24, 79),
-            pair(137, 118, 24),
-            pair(137, 118, 24),
-            pair(137, 118, 66),
-            pair(137, 118, 125),
-            pair(137, 118, 166, 46, 15),
-            pair(117, 104, 183, 46, 22),
+            pair(137, 118, 171, 84, 22, yaw=-35, pivot=137),
+            pair(137, 118, 108, 84, yaw=-35, pivot=137),
+            pair(137, 118, 62, 84, yaw=-35, pivot=137),
+            pair(137, 118, 34, 84, yaw=-35, pivot=137),
+            pair(137, 118, 24, 79, yaw=-35, pivot=137),
+            pair(137, 118, 24, 79, yaw=-35, pivot=137),
+            pair(137, 118, 24, yaw=-35, pivot=137),
+            pair(137, 118, 24, yaw=-35, pivot=137),
+            pair(137, 118, 66, yaw=-35, pivot=137),
+            pair(137, 118, 125, yaw=-35, pivot=137),
+            pair(137, 118, 166, 46, 15, yaw=-35, pivot=137),
+            pair(117, 104, 183, 46, 22, yaw=-17, pivot=117),
             pair(93, 82, 193, 46, 23.2),
             pair(62, 47, 198, 46, 23.2),
             pair(42, 10, 194, 46, 23.2),

@@ -86,8 +86,8 @@ def ferry(s, start, stage):
         (rect(0, 0, -6, 52, 16, 12), IVORY, 1.2),
         (rect(0, -36, 11, 32, 32, 18), LAGOON, 2.1),
     ]
-    pos = (0, -146, 12) if start else ((0, 0, 100) if stage else (0, -31, 101))
-    body(s, "packet", ship, pos, 0 if start or stage else 180, 0.058, 0.32)
+    pos = (0, -146, 20) if start else ((0, 0, 100) if stage else (0, -31, 101))
+    body(s, "packet", ship, pos, 0 if start or stage else 180, 0.058, 0.32, roll=-90 if start else 0)
     stripe = [rect(0, 20, 4, 96, 0.35, 1.45)]
     windows = []
     frames = []
@@ -126,7 +126,8 @@ def masonry(s, start, stage):
             dx = 1.09375 if stage and tag == "haunch" else 0
             pos = (sign * home[0], home[1], z0) if start else (sign * (cx - dx), 0, cz - dx * 1.4)
             name = prefix + "_" + tag
-            body(s, name, [(m, paint, 1.15)], pos, a, m.volume * 5.3e-7)
+            yaw = sign * (38 if tag == "springer" else -35) if start else 0
+            body(s, name, [(m, paint, 1.15)], pos, a, m.volume * 5.3e-7, yaw=yaw)
             line = (
                 [(64, 102), (45, 126), (46, 127.4), (66, 102)]
                 if tag == "springer"

@@ -109,7 +109,7 @@ def texture(meshes, paints):
     return result.apply_scale(0.001)
 
 
-def body(s, name, parts, xyz=(0, 0, 0), angle=0, mass=None, friction=0.54):
+def body(s, name, parts, xyz=(0, 0, 0), angle=0, mass=None, friction=0.54, *, roll=0, yaw=0):
     from scipy.spatial.transform import Rotation
 
     cuts = [round_over(m, r) for m, c, r in parts]
@@ -122,7 +122,7 @@ def body(s, name, parts, xyz=(0, 0, 0), angle=0, mass=None, friction=0.54):
         xyz=np.asarray(xyz) * 0.001,
         mass=mass or 1,
         fixed=mass is None,
-        xyzw=Rotation.from_euler("y", angle, degrees=True).as_quat(),
+        xyzw=Rotation.from_euler("ZYX", [yaw, angle, roll], degrees=True).as_quat(),
         color=(1, 1, 1),
         roughness=0.38 if mass else 0.45,
         hulls=[m.apply_scale(0.001) for m, c, r in parts],
