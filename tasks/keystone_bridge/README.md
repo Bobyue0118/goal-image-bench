@@ -37,3 +37,5 @@ A gravity-only comparison starts with the `centering` layout and leaves the arms
 ## Provenance
 
 Adapted from the author's D03 task in the AsPictured assembly collection. This version consolidates the abutments and approach pieces into the mounted base and replaces the lowering wedges with a short stand under the cabin. The design preserves the role of the boat as a removable form. All task geometry, grain and inlays are generated locally by `scene.py` and `workshop.py`. No external textures, meshes, photographs or model-generated images are distributed. The new artwork is contributed for redistribution with this task. The stock station and renderer retain their existing terms as recorded in `THIRD_PARTY.md`.
+
+The review image `assets/rollout-final.png` is the last frame of the locally recorded Astra-6.3 High x Codex evaluation selected in `submission.json`. It is for reviewers only and is excluded from the goal images shown to the model.
