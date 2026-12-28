@@ -51,6 +51,49 @@ class RuntimeTests(unittest.TestCase):
                     np.testing.assert_allclose(c.wrist_forces(), np.eye(len(c.wrists))[i] * 10, atol=0.03)
             self.assertEqual(self.events, [])
 
+    def test_retreat_while_carrying_one_bar_with_both_arms(self):
+        """Only the wrist trigger is injected. The shared load is a free Newton body."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
+        scene = Scene()
+        scene.box("bar", (0.46, 0.035, 0.046), xyz=(0, 0, 0.023), mass=0.18, friction=0.85)
+        compile_scene(root, "dual_yam", {"initial": scene})
+        events = []
+        c = resolve("dual_yam").create_controller(
+            root, SimpleNamespace(send=events.append), threading.Event()
+        )
+        runtime = Runtime(c, rewindable=True)
+
+        def waypoint(height, opening):
+            point = []
+            for side, x in (("left", -0.186), ("right", 0.186)):
+                joints = c.solve_ik(x, 0, height, yaw=90, arm=side)["joints"]
+                point.extend([*joints, opening])
+            return point
+
+        def finish(job):
+            for _ in range(1800):
+                if "result" in job:
+                    return job["result"].motion
+                runtime.advance()
+            self.fail("Motion failed to finish")
+
+        poses = [(0.125, 1), (0.057, 1), (0.026, 1), (0.026, 0.26), (0.060, 0.26), (0.090, 0.26)]
+        start = runtime.snapshot()["poses"]["bar"][2]
+        lift = runtime.submit("move_j", dict(points=[waypoint(*p) for p in poses]))
+        self.assertEqual(finish(lift), "completed")
+        self.assertGreater(runtime.snapshot()["poses"]["bar"][2], start + 0.05)
+        job = runtime.submit("move_j", dict(points=[waypoint(0.15, 0.26)]))
+        for _ in range(49):
+            runtime.advance()
+        self.assertEqual(c.touching(), {"left", "right"})
+        height = runtime.snapshot()["poses"]["bar"][2]
+        with patch.object(c, "wrist_forces", return_value=np.array([51.0, 0.0])):
+            runtime.advance()
+        self.assertEqual(finish(job), "interrupted")
+        self.assertEqual(runtime.safety.last["status"], "retreated")
+        self.assertEqual(c.touching(), {"left", "right"})
+        self.assertLess(runtime.snapshot()["poses"]["bar"][2], height - 0.004)
+
     def test_opposing_loads_do_not_cancel_across_wrists(self):
         r = self.robot("dual_yam")
         for _ in range(30):
