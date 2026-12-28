@@ -26,6 +26,8 @@ Use `from gib.sdk import Scene, Camera`. All asset positions are in metres relat
 
 Default flexible assets preserve rest edge lengths across layouts within 2%. Stationary pins stay put. The YAM frame combines a 1280×720 external view and two 640×360 wrist views below it. Franka uses its original 960×720 external observation. Only the external camera is configurable. Calibration is supplied in robot.camera for live observations and robot.goal_cameras for goals in attachment order. The sandbox camera module projects points using the live external view.
 
+The robot can review a goal with `observe_goal(index=2)` or `observe_goal(label="detail")`. Use one selector. Indexing starts at 1 and omitting the selector returns the first goal. Each reply includes the label, 1-based index, image path and external calibration. Attachment order is independent of the number of physical cameras in a live observation. Choose labels that make the relationship between multiple views or stages clear.
+
 ### Glass and multiple surfaces
 
 Use a closed mesh with an inner and outer wall for clear glass. Set `glass_ior` to the index of refraction and use low roughness for a polished surface. Isaac Sim binds its OmniGlass material. The glass surface must be untextured and nonmetallic. Separate surfaces can carry their own textures.
@@ -47,6 +49,8 @@ Implement `reference.py` with `actions()` returning an iterable of JSON dictiona
 | Franka | `move_j(points)` with seven angles, `move_l(points)` with [x,y,z,qw,qx,qy,qz], `move_xyzyaw(points)` with [x,y,z,yaw_degrees], `gripper(width)` with total Panda Hand gap in metres from 0 to 0.08 |
 | Dual YAM | `move_j(points)` with synchronized 14-value waypoints, six angles plus normalized opening for left, then six plus opening for right. Opening ranges from 0 closed to 1 open. |
 
+Each wrist has a mandatory 50 N force limit, including during holds. On a trigger, the whole robot attempts to reverse up to 100 ms of measured arm motion and keeps its jaw openings. Both arms of a YAM station retreat together. Allow time for protection and inspect `events.jsonl` when a reference stalls or is interrupted.
+
 Use radians for joint angles and a list of waypoints for points. Directly setting physical states, moving objects with external forces and changing robot capabilities invalidate a reference. If a full trajectory has no convenient intermediate state, you may also implement `partial_actions()` with the same interface to demonstrate partial credit.
 
 ## Progress
@@ -54,5 +58,7 @@ Use radians for joint angles and a list of waypoints for points. Directly settin
 Implement `score.py` with `score(record, goals)` returning a JSON object containing numeric `progress` in [0, 1]. Include a useful breakdown for review. Choose the stages, constraints, symmetries, tolerances and treatment of history yourself. Describe any stability interval or release criterion. Provide tests for misleading partial states or alternative valid results in the PR.
 
 The record is re-iterable. `record.first`, `record.last` and each iterated frame are dictionaries containing tick, seconds, step, moving, state, poses and contacts. Poses map movable object names to [x,y,z,qx,qy,qz,qw] or to material-ordered Nx3 node coordinates. Contacts include body names, contact position xyz, signed distance_m and normal_N. Static geometry can share the world body. Samples come from the 30 Hz exposure stream plus the terminal boundary. A short contact between samples may be missed. The goals dictionary maps labels to the corresponding pose dictionaries.
+
+Use `record.events` for short motion and protection events. Each entry contains `time_ns`, `event` and `data`. A prefix score can access events only through the last included frame. The event log includes `safety.trigger` and `safety.end` with the trigger arms, force readings, history start and outcome. A deadline may cut off a retreat before the end event.
 
 Scoring runs after the robot session. The verifier checks repeatability, full credit in both runs and at least one real partial outcome strictly between the starting progress and 1. It samples trajectory prefixes on progressively finer grids or uses the explicit partial actions. These numerical checks complement human review of the semantics.

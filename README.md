@@ -8,7 +8,7 @@
 
 **Goal Image Bench** is a community-built benchmark for robotic manipulation in simulation. We measure how much of a visual goal an agent can achieve and how long a person would have to wait.
 
-We’re collecting the first set of tasks. [Contribute a task](#contribute-a-task) · [Author guide](docs/authoring.md) · [Evaluation protocol](protocols/deployment-v1.md)
+We’re collecting the first set of tasks. [Contribute a task](#contribute-a-task) · [Author guide](docs/authoring.md) · [Evaluation protocol](protocols/deployment-v2.md)
 
 ## From a picture to a plan
 
@@ -26,7 +26,7 @@ If your meeting starts in five minutes, a perfectly arranged desk after ten minu
 
 Each task has a deadline and a **progress score from 0 to 1**. Together, progress and elapsed time tell us how far the robot got before the deadline and how quickly it finished when it succeeded. The scorer can inspect physical state and contact history hidden from the agent, so it can distinguish a stable assembly from one the gripper is still holding up.
 
-We estimate how long a person would wait for a real robot using a shared [evaluation clock](protocols/deployment-v1.md) in simulation. Model reasoning, camera feedback and robot motion all take time. The clock counts overlapping work once and excludes delays from running the simulator.
+We estimate how long a person would wait for a real robot using a shared [evaluation clock](protocols/deployment-v2.md) in simulation. Model reasoning, camera feedback and robot motion all take time. The clock counts overlapping work once and excludes delays from running the simulator.
 
 ## Contribute a task
 

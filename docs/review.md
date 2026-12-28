@@ -9,6 +9,12 @@ The task workflow checks one changed task directory using the base revision of t
 3. Check out the exact PR state on an isolated GPU host. Run `gib check tasks/<id> --submission` and `gib verify tasks/<id>`. Inspect the image comparisons, videos, score components and partial case. An invalid execution is a failed check.
 4. Keep private run records separate from the public PR. Review the author's single qualifying Astra High result and request clarifications on extra attempts. Rerun under maintainer control before publishing benchmark scores.
 
+## Deployment v2 evidence
+
+Use a fresh verification and model run for v2. Rebuild task patches against the new base. Earlier episodes belong to the platform revision that produced them. Replay old decisions there when investigating historical results. A frozen replay cannot be submitted as a new model attempt.
+
+`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. Video packets are checked against the frame index. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, protection counts and private lookahead statistics. These costs can overlap.
+
 ## Freeze and evaluate a release
 
 Only put reviewed folders in the release root. Run `gib freeze --root tasks` to write a manifest to the new output directory. Store reviewed manifests in `releases/` and tag the corresponding checkout to preserve all task files and the environment lock. A manifest references those files by digest.
@@ -28,4 +34,4 @@ python -m unittest discover -s tests
 SIMPLE_RUA_CODEX_FIXTURE=1 python -m unittest discover -s tests
 ```
 
-The optional fixture uses an installed Codex CLI with a loopback server and an isolated home. It does not contact a paid provider. It exercises actual MCP transport and telemetry. For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates the camera projection, rope and cloth in the first frame after a rewind. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.
+The optional fixture uses an installed Codex CLI with a loopback server and an isolated home. It does not contact a paid provider. It exercises actual MCP transport and telemetry. For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates camera projection, the first exposure after a cut, and serial versus speculative execution with rigid bodies, rope, cloth and wrist protection. Run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_deployment.py` for both stations through the real CLI and MCP transport. The temporary tasks measure gripper motion to exercise the verification harness. They are test fixtures only and are never installed as contributor templates. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.
