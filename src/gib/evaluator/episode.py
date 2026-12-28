@@ -9,11 +9,20 @@ from simple_rua.environment import Evaluation, Goal, TaskSpec
 from simple_rua.recording.driver import TargetDriver
 
 from gib.embodiments import resolve
+from gib.protocol import CAMERA_HZ, CONTROL_HZ, DEPLOYMENT, POLICY
 from gib.registry.evidence import RENDERER
-from gib.runtime.safety import POLICY
 from gib.runtime.session import Runtime
 from gib.stations.camera import TABLE_Z
 from gib.validation.views import compare
+
+
+def table_poses(poses):
+    result = {}
+    for k, pose in poses.items():
+        a = np.array(pose, dtype=float)
+        a[..., 2] -= TABLE_Z
+        result[k] = a.tolist()
+    return result
 
 
 def robot_spec(p):
@@ -40,15 +49,17 @@ class Episode:
             "Each goal has its own external calibration in goal_cameras, in attachment order. "
             "The camera module uses the live external calibration only. All scripts, including failed ones, "
             "count toward the budget. Exceeding the budget invalidates the episode. "
+            f"At {POLICY['limit_n']:g} N on any wrist the whole robot stops and attempts to retrace its last "
+            f"{POLICY['history_ms']} ms of arm motion together, holding jaw openings. Protection consumes time. "
             "Release the objects and leave the result stable. Use clock() for evaluation time."
         )
         meta = dict(
             host_timing=2,
-            physics_hz=250,
-            camera_hz=30,
+            physics_hz=CONTROL_HZ,
+            camera_hz=CAMERA_HZ,
             simulator="newton",
             renderer=RENDERER,
-            deployment="gib.deployment.v1",
+            deployment=DEPLOYMENT,
             time_limit_s=t.time_limit_s,
         )
         self.spec = TaskSpec(
@@ -56,7 +67,7 @@ class Episode:
             note,
             robot_spec(prepared),
             prepared.images["initial"],
-            30,
+            CAMERA_HZ,
             tuple(Goal(k, prepared.images[k], prepared.cameras[k]) for k in t.goals),
             metadata=meta,
             tools=self.embodiment.tools,
@@ -83,7 +94,7 @@ class Episode:
             step=row["step"],
             moving=row["moving"],
             state=row["state"],
-            poses=row["public_poses"],
+            poses=table_poses(row["poses"]),
             contacts=row["contacts"],
         )
         self.trace.write(json.dumps(frame, separators=(",", ":"), allow_nan=False) + "\n")
@@ -110,15 +121,13 @@ class Driver(TargetDriver):
         ):
             raise FloatingPointError(f"Non-finite Newton state at tick {self.physics.tick}")
 
+    def render_inputs(self, row):
+        return {key: row[key] for key in ("tick", "q", "poses")}
+
     def snapshot(self, target_ns, steps):
         exposure = super().snapshot(target_ns, steps)
         row = exposure.row
         poses = row["poses"]
-        row["public_poses"] = {}
-        for k, pose in poses.items():
-            a = np.array(pose, dtype=float)
-            a[..., 2] -= TABLE_Z
-            row["public_poses"][k] = a.tolist()
         if not row["tick"]:
             if not np.allclose(row["q"], self.env.p.sensor.world.meta["home"], atol=1e-6, rtol=0):
                 raise ValueError("Robot differs from the station home configuration")

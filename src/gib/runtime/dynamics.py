@@ -100,13 +100,13 @@ def _configure_flexes(m, world):
         if mix_fingers:
             # Match the geometric friction of the original hand contact while
             # letting the sheet normal dominate the soft finger response.
-            tips = [j for j, body in enumerate(m.geom_bodyid) if "_yam_tip_" in m.body(body).name]
+            tips = [j for j, body in enumerate(m.geom_bodyid) if m.body(body).name in world.finger_bodies]
             if (
                 m.flex_priority[0] != 1
                 or not tips
                 or not np.all(m.geom_friction[tips] == m.geom_friction[tips[0]])
             ):
-                raise ValueError("Expected a single YAM finger friction profile")
+                raise ValueError("Expected a single finger friction profile")
             m.flex_condim[0] = 6
             m.flex_friction[0] = np.sqrt(m.flex_friction[0] * m.geom_friction[tips[0]])
 

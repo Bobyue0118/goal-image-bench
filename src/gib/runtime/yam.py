@@ -113,6 +113,9 @@ def covers(b, links):
 
 
 class YamWorld(World):
+    base_links = tuple(side + "/base" for side in SIDES)
+    finger_bodies = tuple(f"{side}_yam_tip_{tip}" for side in SIDES for tip in SIDES)
+
     def add_robot(self, b, bodies, render):
         self.table = json.loads((self.folder / "rig.json").read_text())["table"]
         # Align the station tabletop with the export. Keep 5 cm from mount axis to near edge.

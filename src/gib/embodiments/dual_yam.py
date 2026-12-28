@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from typing import Literal
 
 import numpy as np
@@ -30,8 +31,16 @@ class DualYam(Embodiment):
         from gib.stations.camera import TABLE_Z
 
         w = world
+        _, h = self.external()["image_size_px"]
+        wrists = {}
+        for i, (side, (_, mount)) in enumerate(self.wrists(world).items()):
+            lens = mount.lens
+            wrists[side] = dict(
+                parent=side + "/gripper", pixel_offset_xy=[i * lens.width, h], **asdict(mount)
+            )
         return dict(
             robot="Dual I2RT YAM",
+            wrist_cameras=wrists,
             description="Table centre, metres, x right, y away and z up. move_j takes synchronized "
             "left q1..6, opening, right q1..6, opening. Radians, opening 0 closed to 1 fully open. "
             "solve_ik requires arm left or right. External camera above two unmodified wrist feeds. "

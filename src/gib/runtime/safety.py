@@ -6,23 +6,7 @@ from copy import deepcopy
 import numpy as np
 from simple_rua.environment import MotionResult
 
-LIMIT_N = 50.0
-HISTORY_MS = 100
-DRIVE_MS = 2
-# Reject sustained overload during a retreat, allowing the initial impact to decay.
-OVERLOAD_SAMPLES = 10
-SETTLE_TICKS = 125
-POSITION_TOLERANCE = 0.06
-POLICY = dict(
-    limit_n=LIMIT_N,
-    history_ms=HISTORY_MS,
-    sample_ms=DRIVE_MS,
-    overload_samples=OVERLOAD_SAMPLES,
-    settle_ticks=SETTLE_TICKS,
-    tolerance_rad=POSITION_TOLERANCE,
-    scope="whole_embodiment",
-    gripper="hold_measured",
-)
+from gib.protocol import DRIVE_MS, HISTORY_MS, LIMIT_N, OVERLOAD_SAMPLES, POSITION_TOLERANCE, SETTLE_TICKS
 
 
 class Safety:

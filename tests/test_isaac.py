@@ -54,3 +54,99 @@ class IsaacTest(unittest.TestCase):
                 self.assertAlmostEqual(
                     np.median(np.where((r > 3 * g) & (r > 3 * b) & (r > 70))[1]), 605 + sign * 112, delta=3
                 )
+
+    def test_serial_and_partial_commit(self):
+        """Cut a live RTX exposure stream, then trigger protection in the retained world."""
+        import json
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from simple_rua.recording.capture import Recorder
+
+        from gib.evaluator.episode import Driver, Episode
+        from gib.runtime.build import compile_scene, renderer
+        from gib.validation.views import Prepared
+
+        for station in ("franka", "dual_yam"):
+            with self.subTest(station=station):
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                scene = Scene(solver_substeps=2)
+                scene.box("block", (0.03, 0.03, 0.03), xyz=(0.05, 0, 0.065), mass=0.05)
+                scene.rope("cord", [[x * 0.015, 0.12, 0.05] for x in range(6)], radius=0.004, node_mass=0.002)
+                scene.cloth(
+                    "panel",
+                    [[x, y, 0.065] for x in (-0.11, -0.07) for y in (-0.02, 0.02)],
+                    [[0, 2, 3], [0, 3, 1]],
+                )
+                layouts = compile_scene(root / "world", station, {"initial": scene, "target": scene})
+                task = SimpleNamespace(
+                    station=station,
+                    goals=("target",),
+                    time_limit_s=3,
+                    budget_ns=60_000_000,
+                    id="test",
+                    branch=None,
+                )
+                cal = external(station, None)
+                with closing(renderer(root / "world", station)) as sensor:
+                    sensor.world.place(sensor.world.meta["home"], layouts["initial"])
+                    start = sensor.rgb(cal, settle=True)
+                    p = Prepared(
+                        task,
+                        root / "world",
+                        layouts,
+                        dict(initial=cal, target=cal),
+                        sensor,
+                        dict(initial=start, target=start),
+                        "",
+                    )
+                    for trial in ("serial", "cut"):
+                        run = root / trial
+                        (run / "video").mkdir(parents=True)
+                        (run / "trace").mkdir()
+                        events = []
+
+                        def log(kind, **fields):
+                            if kind.startswith("safety."):
+                                events.append((kind, fields["data"]))
+
+                        stop = threading.Event()
+                        with (run / "frames.jsonl").open("w") as trace, ThreadPoolExecutor(1) as worker:
+                            env = Episode(p, trace)
+                            d = Driver(env, None, lookahead=trial == "cut")
+                            d.stop = stop
+                            d.bridge = SimpleNamespace(publish=lambda frame: None, log=log)
+                            with (
+                                d.open_controller(stop) as d.physics,
+                                Recorder(run, env.spec) as d.recorder,
+                                patch.object(sensor, "reset_history", wraps=sensor.reset_history) as reset,
+                            ):
+                                d.renderer = worker
+                                d.recorder.append(d.sample(), d.bridge.publish)
+                                if trial == "cut":
+                                    d.released()
+                                    a = d.ahead
+                                    a.start -= 10**9
+                                    while len(a.frames) < 8:
+                                        a.advance()
+                                        a._drain()
+                                d.until(120_000_000)
+                                self.assertEqual(reset.call_count, int(trial == "cut"))
+                                c = d.physics.controller
+                                with patch.object(
+                                    c, "wrist_forces", return_value=np.full(len(c.wrists), 51.0)
+                                ):
+                                    d.until(124_000_000)
+                                d.until(500_000_000)
+                                self.assertEqual(reset.call_count, int(trial == "cut"))
+                                self.assertEqual([k for k, _ in events], ["safety.trigger", "safety.end"])
+                                d.recorder.finish("finished", 0)
+                        with (run / "video/frames.jsonl").open() as f:
+                            pts = [r["pts_us"] for r in map(json.loads, f)]
+                        rows = (run / "frames.jsonl").read_bytes()
+                        if trial == "serial":
+                            expected = rows, events, pts
+                        else:
+                            self.assertEqual((rows, events, pts), expected)

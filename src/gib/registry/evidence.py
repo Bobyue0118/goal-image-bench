@@ -5,10 +5,11 @@ from hashlib import file_digest, sha256
 from importlib.metadata import version
 from pathlib import Path
 
+from gib.protocol import DEPLOYMENT as PROTOCOL
+from gib.protocol import EVIDENCE, POLICY, SUBMISSION
 from gib.validation.scoring import check_reference, difficulty, value
 
 ASTRA = "gpt-6.3-astra"
-PROTOCOL = "gib.deployment.v1"
 RENDERER = "IsaacSimRTX"
 ISAAC = {"isaacsim": "5.0.0.0", "warp-lang": "1.8.1"}
 
@@ -43,6 +44,8 @@ def identity(task, sim_id):
         task=task.id,
         version=task.version,
         station=task.station,
+        goals=list(task.goals),
+        wrist_protection=POLICY,
         task_sha256=task.check(),
         simulator_sha256=sim_id,
         platform_sha256=platform_id(),
@@ -123,22 +126,11 @@ def submission(run, verification, entry):
     result = validate_live(run, entry)
     if not result["eligible"]:
         raise ValueError("Need one valid Astra High episode at progress <= 0.4")
-    files = (
-        "entry.json",
-        "trace/permissions.json",
-        "trace/decisions.json",
-        "trace/target_costs.json",
-        "script_audit.json",
-        "frames.jsonl",
-        "goals.json",
-        "score.json",
-        "video/scene.mp4",
-    )
     return dict(
         entry,
-        schema="gib.submission.v1",
+        schema=SUBMISSION,
         reference=[value(x) for x in verification["scores"]],
         partial=verification["partial"],
         evaluation=result,
-        sha256={f: digest(run / f) for f in files},
+        sha256={f: digest(run / f) for f in EVIDENCE},
     )

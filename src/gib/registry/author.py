@@ -20,7 +20,7 @@ def invoke(task, stage, out):
     # Keep credentials, invocation and recordings out of the scoring working directory.
     with tempfile.TemporaryDirectory(dir=out) as d:
         scratch = Path(d)
-        for f in ("frames.jsonl", "goals.json", "check_progress"):
+        for f in ("frames.jsonl", "events.jsonl", "goals.json", "check_progress"):
             if (out / f).exists():
                 shutil.copyfile(out / f, scratch / f)
                 (scratch / f).chmod(0o400)

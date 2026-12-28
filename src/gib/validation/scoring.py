@@ -22,6 +22,13 @@ class Record:
         if self.first is None or self.first["tick"] != 0:
             raise ValueError("Expected a record starting at tick zero")
 
+    @property
+    def events(self):
+        """Exclude evidence later than the requested trajectory prefix."""
+        end = round(self.last["seconds"] * 10**9)
+        with self.file.with_name("events.jsonl").open() as stream:
+            return tuple(e for e in map(json.loads, stream) if e["time_ns"] <= end)
+
     def __iter__(self):
         with self.file.open() as stream:
             for line in islice(stream, self.stop):

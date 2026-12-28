@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from gib.protocol import EVIDENCE, POLICY, RELEASE, SUBMISSION
 from gib.registry import load
 from gib.registry.branch import digest
 from gib.registry.evidence import ASTRA, PROTOCOL, RENDERER, read, require_match
@@ -17,7 +18,9 @@ def check_packet(task):
     require_match(
         row,
         dict(
-            schema="gib.submission.v1",
+            schema=SUBMISSION,
+            goals=list(task.goals),
+            wrist_protection=POLICY,
             task=task.id,
             version=task.version,
             task_sha256=task.check(),
@@ -52,20 +55,7 @@ def check_packet(task):
         raise ValueError("Invalid progress, clock or script budget")
     if result["fast"] and result["service_tier"] not in ("fast", "priority"):
         raise ValueError("Missing Fast tier confirmation")
-    if (
-        not {
-            "video/scene.mp4",
-            "trace/decisions.json",
-            "score.json",
-            "frames.jsonl",
-            "trace/permissions.json",
-            "trace/target_costs.json",
-            "entry.json",
-            "script_audit.json",
-            "goals.json",
-        }
-        == row["sha256"].keys()
-    ):
+    if set(EVIDENCE) != row["sha256"].keys():
         raise ValueError("Incomplete evidence index")
     for h in [row["platform_sha256"], *row["sha256"].values()]:
         if not re.fullmatch("[0-9a-f]{64}", h):
@@ -86,7 +76,7 @@ def freeze(root):
     ]
     if not tasks:
         raise ValueError("No submitted tasks")
-    return dict(schema="gib.release.v1", protocol=PROTOCOL, platform_sha256=platform_id(), tasks=tasks)
+    return dict(schema=RELEASE, protocol=PROTOCOL, platform_sha256=platform_id(), tasks=tasks)
 
 
 def run_suite(args, out):
@@ -97,7 +87,7 @@ def run_suite(args, out):
     from gib.registry.evidence import platform_id
 
     frozen = read(args.release)
-    require_match(frozen, dict(schema="gib.release.v1", protocol=PROTOCOL, platform_sha256=platform_id()))
+    require_match(frozen, dict(schema=RELEASE, protocol=PROTOCOL, platform_sha256=platform_id()))
     ids = [name(r["task"]) for r in frozen["tasks"]]
     if not ids or len(ids) != len(set(ids)):
         raise ValueError("Need a non-empty release with unique task IDs")

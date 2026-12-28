@@ -100,6 +100,9 @@ def add_shapes(b, i, data, arrays, render, folder, *, glass, split_link5=False):
 
 
 class World:
+    base_links = ("panda_link0",)
+    finger_bodies = ("panda_panda_leftfinger", "panda_panda_rightfinger")
+
     def __init__(self, folder, render=True, device="cuda:0", *, ground_color=0.64):
         self.folder = folder
         self.meta = json.loads((folder / "scene.json").read_text())
@@ -163,7 +166,7 @@ class World:
         )
         if self.cords:
             # Welded bases and world share one group to reserve a bit for flex contact.
-            bases = ("left/base", "right/base") if self.meta.get("robot") == "yam" else ("panda_link0",)
+            bases = self.base_links
             fixed = {-1, *(self.links[name] for name in bases)}
             for i, body in enumerate(b.shape_body):
                 if body in fixed:

@@ -51,6 +51,33 @@ class RuntimeTests(unittest.TestCase):
                     np.testing.assert_allclose(c.wrist_forces(), np.eye(len(c.wrists))[i] * 10, atol=0.03)
             self.assertEqual(self.events, [])
 
+    def test_physical_overload(self):
+        for name in OFFICIAL:
+            with self.subTest(station=name):
+                r = self.robot(name)
+                for _ in range(30):
+                    r.advance()
+                link = "panda_hand" if name == "franka" else "right/gripper"
+                j = r.sim.world.links[link]
+                for _ in range(24):
+                    for buf in (r.sim.a, r.sim.b):
+                        buf.body_f.numpy()[j, 2] = -85
+                    r.advance()
+                    if r.safety.active:
+                        break
+                self.assertTrue(r.safety.active)
+                for buf in (r.sim.a, r.sim.b):
+                    buf.body_f.numpy()[j, 2] = 0
+                for _ in range(1200):
+                    r.advance()
+                    if r.is_idle():
+                        break
+                self.assertTrue(r.is_idle())
+                arm = "arm" if name == "franka" else "right"
+                self.assertEqual(r.safety.last["arms"], [arm])
+                self.assertGreaterEqual(r.safety.last["forces_n"][arm], 50.0)
+                self.assertEqual(r.safety.last["status"], "retreated")
+
     def test_restore_before_wrist_limit(self):
         for name in OFFICIAL:
             r = self.robot(name)

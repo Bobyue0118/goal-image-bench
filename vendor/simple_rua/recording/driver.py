@@ -70,6 +70,9 @@ class TargetDriver:
         row["host"] = dict(physics_pid=os.getpid(), measured_ns=time.monotonic_ns(), advances=steps)
         return Exposure(row, start, time.time_ns(), target_ns)
 
+    def render_inputs(self, row):
+        return row
+
     def render(self, exposure):
         timing = exposure.row["host"]
         timing["received_ns"] = time.monotonic_ns()
@@ -89,7 +92,7 @@ class TargetDriver:
                       terminal=terminal)
         if not terminal:
             if self.render_history.maxlen:
-                self.render_history.append(row)
+                self.render_history.append(self.render_inputs(row))
             self.recent.append(frame)
             self.frame += 1
         return frame

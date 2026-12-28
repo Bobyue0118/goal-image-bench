@@ -2,6 +2,7 @@
 
 import math
 import shutil
+import time
 from contextlib import ExitStack
 
 from simple_rua.recording.decisions import FORMAT, Decisions
@@ -10,7 +11,6 @@ from gib.registry import write_json
 from gib.registry.author import invoke
 from gib.registry.evidence import (
     check_verify,
-    digest,
     identity,
     read,
     require_match,
@@ -45,18 +45,9 @@ def program(actions, station):
 
 
 def targets(p):
-    import numpy as np
+    from gib.evaluator.episode import table_poses
 
-    from gib.stations.camera import TABLE_Z
-
-    goals = {}
-    for label in p.task.goals:
-        goals[label] = {}
-        for k, v in p.layouts[label].items():
-            a = np.array(v, dtype=float)
-            a[..., 2] -= TABLE_Z
-            goals[label][k] = a.tolist()
-    return goals
+    return {label: table_poses(p.layouts[label]) for label in p.task.goals}
 
 
 def run_episode(run, p, entry, *, requests=None, live=None):
@@ -65,6 +56,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
     from gib.agents.sandbox import prepare_sandbox
     from gib.evaluator.audit import audit, reconstruct
     from gib.evaluator.episode import Driver, Episode
+    from gib.evaluator.ledger import finalize
     from gib.runtime.session import serial_reason
 
     t = p.task
@@ -103,6 +95,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
             run / "entry.json",
             dict(entry, agent=agent, model=model, effort=effort, lookahead=lookahead, serial_reason=reason),
         )
+        started = time.monotonic_ns()
         try:
             result = supervise(run, env, agent, policy, model, effort, stack, harness=harness, driver=driver)
         finally:
@@ -111,6 +104,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
         if result["status"] not in ("finished", "environment_terminated"):
             raise RuntimeError(f"{result['status']}: inspect {trace}/stderr.log")
         source.save(trace, driver.now)
+    finalize(run, time.monotonic_ns() - started)
     report = audit(run, t.budget_ns)
     costs = read(trace / "target_costs.json")
     timing = reconstruct(read(trace / "decisions.json"), costs, report, limit)
@@ -156,7 +150,7 @@ def verify(out, p, entry):
 
 
 def rescore(task, run, out):
-    for file in ("frames.jsonl", "goals.json"):
+    for file in ("frames.jsonl", "events.jsonl", "goals.json"):
         shutil.copyfile(run / file, out / file)
     return invoke(task, "score", out)
 
@@ -200,11 +194,8 @@ def dispatch(args, task, out, sim_id):
             raise ValueError("Missing or invalid decision evidence")
         with prepare(task, out, verify=True) as p:
             run_episode(out, p, dict(entry, role="replay"), requests=payload["requests"])
-        files = ("frames.jsonl", "trace/target_costs.json", "score.json")
-        matches = {f: digest(run / f) == digest(out / f) for f in files}
-        write_json(out / "comparison.json", matches)
-        if not all(matches.values()):
-            raise ValueError(f"Replay diverged: {matches}")
-        print(matches)
+        from gib.evaluator.ledger import compare_replay
+
+        print(compare_replay(run, out))
     else:
         raise ValueError(args.cmd)

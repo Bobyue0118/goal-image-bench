@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 from simple_rua.recording.decisions import FORMAT
 
+from gib.protocol import POLICY
 from gib.registry import create, load, write_json
 from gib.registry.branch import digest
 from gib.registry.evidence import ASTRA, PROTOCOL, RENDERER, read, submission, validate_live
@@ -33,6 +34,8 @@ class Admission(unittest.TestCase):
             task=task.id,
             version=task.version,
             station=task.station,
+            goals=list(task.goals),
+            wrist_protection=POLICY,
             task_sha256=task.check(),
             protocol=PROTOCOL,
             simulator="newton",
@@ -47,7 +50,15 @@ class Admission(unittest.TestCase):
         self.run = run = root / "unit_evidence"
         (run / "trace").mkdir(parents=True)
         (run / "video").mkdir()
-        for name in ("video/scene.mp4", "frames.jsonl", "goals.json"):
+        for name in (
+            "video/scene.mp4",
+            "video/timeline.jsonl",
+            "frames.jsonl",
+            "events.jsonl",
+            "trace/interface.json",
+            "trace/robot_tools.json",
+            "goals.json",
+        ):
             (run / name).write_bytes(b"synthetic")
         launch = dict(agent="codex", model=ASTRA, effort="high")
         write_json(run / "entry.json", dict(entry, **launch, role="live", fast=False))
@@ -114,7 +125,13 @@ class Admission(unittest.TestCase):
     def test_renderer_is_mandatory(self):
         packet = submission(self.run, self.verification, self.entry)
         self.assertEqual(packet["renderer"], "IsaacSimRTX")
-        for change in ({"renderer": "SensorCamera"}, {"simulator": "other"}):
+        for change in (
+            {"renderer": "SensorCamera"},
+            {"simulator": "other"},
+            {"protocol": "gib.deployment.v1"},
+            {"goals": ["other"]},
+            {"wrist_protection": {}},
+        ):
             write_json(self.task.path / "submission.json", dict(packet, **change))
             with self.assertRaisesRegex(ValueError, "Incompatible evidence"):
                 check_packet(self.task)

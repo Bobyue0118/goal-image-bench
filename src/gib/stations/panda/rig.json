@@ -1,7 +1,7 @@
 {
   "robot": {
     "robot": "Panda",
-    "description": "Metres from table centre, x right, y away, z up. Joint angles in radians. width is the measured total finger gap. Allow clearance for fingers and palm. Yaw is CCW about +z in degrees [-180,180]. At zero, quat_wxyz=[0,1,0,0], jaws open along y. yaw_deg is provided when move_xyzyaw can start (within 10\u00b0 of top-down). Specify every waypoint. No automatic lift or obstacle avoidance. Check grasps visually. Arm motion stalls at 50 N wrist load and retraces the last 0.1 s once.",
+    "description": "Metres from table centre, x right, y away, z up. Joint angles in radians. width is the measured total finger gap. Allow clearance for fingers and palm. Yaw is CCW about +z in degrees [-180,180]. At zero, quat_wxyz=[0,1,0,0], jaws open along y. yaw_deg is provided when move_xyzyaw can start (within 10\u00b0 of top-down). Specify every waypoint. No automatic lift or obstacle avoidance. Check grasps visually.",
     "joint_limits": [
       [
         -2.8973,
