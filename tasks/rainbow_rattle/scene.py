@@ -183,14 +183,16 @@ def wheel():
 
 
 def setup(label: str) -> Scene:
-    eye, target, f = {
-        "initial": ((0, -0.58, 1.04), (0, 0.016, 0.158), 1380),
-        "open": ((0, -0.330, 0.72), (0.050, -0.040, 0.139), 1620),
-        "closed": ((-0.164, -0.58, 0.356), (0, -0.040, 0.140), 1250),
-        "rattle": ((0.218, -0.175, 0.164), (0, 0.165, 0.091), 950),
-        "reverse": ((-0.135, 0.705, 0.204), (0, 0.165, 0.095), 1450),
-    }[label]
-    s = Scene(Camera(eye, target, fx=f, fy=f))
+    if label == "initial":
+        s = Scene(camera=None)
+    else:
+        eye, target, f = {
+            "open": ((0, -0.330, 0.72), (0.050, -0.040, 0.139), 1620),
+            "closed": ((-0.164, -0.58, 0.356), (0, -0.040, 0.140), 1250),
+            "rattle": ((0.218, -0.175, 0.164), (0, 0.165, 0.091), 950),
+            "reverse": ((-0.135, 0.705, 0.204), (0, 0.165, 0.095), 1450),
+        }[label]
+        s = Scene(camera=Camera(eye, target, fx=f, fy=f))
     stand(s)
     closed = label in ("closed", "rattle", "reverse")
     level = label in ("rattle", "reverse")
