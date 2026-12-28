@@ -9,12 +9,17 @@ from .safety import Safety
 def serial_reason(device, task, live):
     if live is None:
         return "frozen_decisions"
-    if live.no_lookahead:
+    if live.lookahead is False:
         return "disabled"
     if not device.rewindable:
         return "controller"
-    if task.branch and not task.branch.get("rewindable"):
-        return "patch_without_restore"
+    if task.branch is not None:
+        if not task.branch.get("rewindable"):
+            if live.lookahead:
+                raise ValueError("--lookahead requires a task patch with simulator.rewindable=true")
+            return "patch_without_restore"
+        if not live.lookahead:
+            return "patch_default_serial"
     return None
 
 

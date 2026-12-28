@@ -110,9 +110,7 @@ class Driver(TargetDriver):
     def open_runtime(self, stop):
         with wp.ScopedDevice("cpu"):
             p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
-        patch = self.env.p.task.branch
-        probe = bool(patch and patch.get("rewindable"))
-        yield Runtime(p, rewindable=self.lookahead or probe, patched=bool(patch))
+        yield Runtime(p, rewindable=self.lookahead, patched=self.env.p.task.branch is not None)
 
     def render_inputs(self, row):
         return {key: row[key] for key in ("tick", "q", "poses")}

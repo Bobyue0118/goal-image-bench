@@ -24,7 +24,9 @@ A request has a response interval and a serial sequence of tools. A streamed com
 
 Cameras expose at 30 Hz. A frame is available after 10 ms and can be at most 100 ms old at request time. Motion feedback cannot show a frame taken before the end of that motion. The action and state ledger ends at submission or the task deadline. Live evaluations on both official stations support tentative simulation at up to 0.95× within an 8 s window. The window pauses at 32 MiB of encoded packets or 128 MiB of estimated private snapshot and sample data. RGB delivery and encoder queues have independent slot limits. A call commits only the valid prefix. A predicted protection event stops speculation before the event can be published. The confirmed simulation determines whether protection occurs.
 
-Only a cut that invalidates rendered exposures resets RTX and starts a new video prediction chain. Replay ray-tracing history from valid scene samples. Reference actions, frozen requests and unverified physics patches run serially. A reviewable task patch can opt in to restoration as described in the [architecture notes](../docs/architecture.md). Use `--no-lookahead` to force serial scheduling.
+Only a cut that invalidates rendered exposures resets RTX and starts a new video prediction chain. Replay ray-tracing history from valid scene samples. Reference actions and frozen requests always run serially.
+
+Live evaluations use lookahead by default with stock Newton physics. Every task with a physics patch defaults to serial execution, even when it declares restoration support. Enabling lookahead on a patch requires both `gib eval --lookahead` and a validated [restoration implementation](../docs/architecture.md#optional-idle-restoration-for-flexible-solvers). Use `--no-lookahead` to force serial scheduling.
 
 ## Audit and eligibility
 

@@ -51,7 +51,11 @@ def parser():
             p.add_argument("--profile", choices=["astra-high"], default="astra-high")
             p.add_argument("--fast", action="store_true")
             p.add_argument("--model", default="gpt-6.3-astra")
-            p.add_argument("--no-lookahead", action="store_true")
+            p.add_argument(
+                "--lookahead",
+                action=argparse.BooleanOptionalAction,
+                help="Default on for stock physics, off for task patches. A patch must declare rewindable=true to opt in.",
+            )
     return root
 
 

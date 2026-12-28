@@ -55,12 +55,14 @@ The path and syntax checks catch mistaken edits. They cannot establish the seman
 
 ### Optional idle restoration for flexible solvers
 
-Default task patches run serially. To request lookahead, declare `rewindable = true` alongside the patch hashes under `[simulator]` and implement both methods on the task's `_FlexSolver`.
+Tasks with a physics patch run serially by default, including in `gib suite`. Declaring `rewindable = true` under `[simulator]` tells the evaluator that the patch supports restoration. The operator must also pass `--lookahead` to `gib eval` to enable it. Serial runs skip restoration probes and snapshot capture.
+
+To declare restoration support, implement both methods on the task's `_FlexSolver`.
 
 - `save_state(self)` returns a dictionary with string keys and numeric NumPy arrays covering all additional state, including random or integration history that affects future motion. A solver with no additional state can return an empty dictionary.
 - `restore_state(self, state)` restores those fields without advancing time or publishing an event. The platform copies arrays in both directions.
 
-The platform tests the initial interval twice from a restored state and checks the saved arrays at each restore. A declared capability that fails validation stops the episode. Reviewers must also compare recorded actions through contacts and multiple cuts against `--no-lookahead`. An initial check cannot prove all later solver behavior. The default Newton path already covers rigid, rope and cloth state. Most tasks need no patch.
+When an operator enables lookahead on a patch, the platform tests the initial interval twice from a restored state and checks the saved arrays at each restore. A missing declaration or failed validation stops that run. Reviewers must also compare recorded actions through contacts and multiple cuts against `--no-lookahead`. An initial check cannot prove all later solver behavior. The default Newton path already covers rigid, rope and cloth state. Most tasks need no patch.
 
 ## Adding an official station
 

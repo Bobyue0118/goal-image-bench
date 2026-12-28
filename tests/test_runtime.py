@@ -268,16 +268,35 @@ class RuntimeTests(unittest.TestCase):
                     ["motion.begin", "safety.trigger", "safety.end", "motion.end"],
                 )
 
-    def test_patch_capabilities_and_solver_history(self):
-        from gib.runtime.dynamics import _FlexSolver
+    def test_lookahead_defaults_and_explicit_override(self):
+        from gib.cli import parser
         from gib.runtime.session import serial_reason
 
+        cli = parser()
+        default = cli.parse_args(["eval", "task"])
+        enabled = cli.parse_args(["eval", "task", "--lookahead"])
+        disabled = cli.parse_args(["eval", "task", "--no-lookahead"])
+        for station in OFFICIAL:
+            device = resolve(station)
+            task = SimpleNamespace(branch=None)
+            self.assertIsNone(serial_reason(device, task, default))
+            self.assertIsNone(serial_reason(device, task, enabled))
+            self.assertEqual(serial_reason(device, task, disabled), "disabled")
+            task.branch = {"patch_sha256": "custom"}
+            self.assertEqual(serial_reason(device, task, default), "patch_without_restore")
+            with self.assertRaisesRegex(ValueError, "rewindable"):
+                serial_reason(device, task, enabled)
+            task.branch["rewindable"] = True
+            self.assertEqual(serial_reason(device, task, default), "patch_default_serial")
+            self.assertEqual(serial_reason(device, task, disabled), "disabled")
+            self.assertIsNone(serial_reason(device, task, enabled))
+            self.assertEqual(serial_reason(device, task, None), "frozen_decisions")
+
+    def test_patch_capabilities_and_solver_history(self):
+        from gib.evaluator.episode import Driver
+        from gib.runtime.dynamics import _FlexSolver
+
         device = resolve("franka")
-        live = SimpleNamespace(no_lookahead=False)
-        patch_info = SimpleNamespace(branch={"patch_sha256": "custom"})
-        self.assertEqual(serial_reason(device, patch_info, live), "patch_without_restore")
-        patch_info.branch["rewindable"] = True
-        self.assertIsNone(serial_reason(device, patch_info, live))
         f = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
         scene = Scene()
         scene.rope(
@@ -288,7 +307,16 @@ class RuntimeTests(unittest.TestCase):
             color=(40, 90, 60),
         )
         compile_scene(f, "franka", {"initial": scene})
-        c = device.create_controller(f, SimpleNamespace(send=lambda event: None), threading.Event())
+        task = SimpleNamespace(branch={"rewindable": True})
+        env = SimpleNamespace(
+            embodiment=device,
+            p=SimpleNamespace(folder=f, task=task),
+            spec=SimpleNamespace(fps=30, metadata={"physics_hz": 250, "time_limit_s": 1}),
+        )
+        with Driver(env, None).open_runtime(threading.Event()) as serial:
+            self.assertIsNone(serial.newton)
+            self.assertEqual(serial.tick, 0)
+            c = serial.controller
         with self.assertRaisesRegex(ValueError, "requires"):
             Runtime(c, rewindable=True, patched=True)
         solver = c.sim.solver
