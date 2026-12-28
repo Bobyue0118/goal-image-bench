@@ -28,3 +28,5 @@ The score checks the resting assembly. It does not test lifting a loaded carrier
 The physical reference trace scored 0.30 with just the jars, 0.55 with the left end locked, 0.90 before the right key and 1.00 when complete. On copies of the final state, exchanging pepper and salt scored 0.80, raising one key 11 mm scored 0.90 and facing one socket outward scored 0.55. Swapping the equivalent boards and keys and reversing the handle retained full credit.
 
 The meshes and collision solids derive from this project's original As Pictured D07 design. The wood grain, cork, spice textures and detailed contents were generated procedurally for this task. These original assets are included for redistribution with the task. No external texture library or third-party product scan is required. The images are Newton layouts rendered in Isaac Sim RTX.
+
+`assets/rollout-final.png` is the final frame of the selected local Astra-6.3 High x Codex evaluation at 900 s, included for review only.
