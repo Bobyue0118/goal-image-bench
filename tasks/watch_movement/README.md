@@ -22,13 +22,13 @@ Newton uses ordinary gravity, friction and convex contacts. The tooth flanks, bo
 
 ## Scoring
 
-A part must be clear of robot contact for the final 0.5 s and stay within 0.8 mm and 0.7° of its final pose over that interval. Each part is assessed independently.
+At every sample in the final 0.5 s, each credited part must stay within 0.8 mm and 0.7° of its final pose. A positive normal force from the robot disqualifies the touched part. Zero-force contacts are ignored. A chain of contacts with positive normal force must connect the part to a fixed surface without passing through the robot or a part it holds. This allows the stem and winding pinion to support each other when one rests on the case.
 
 | Fit | Points | Test |
 | --- | ---: | --- |
 | Five lower bearings | 35 | 2 per inserted journal, increasing to 7 when seated on its endstone. Check two points on the shaft, depth and tilt. |
 | Four gear pairs | 24 | 6 per seated pair with the correct separation, level and tooth phase. |
-| Bridge feet | 8 | 2 per foot resting at its pictured site on the plate. |
+| Bridge feet | 8 | 2 per foot at its pictured site with positive plate contact under that pad throughout the interval. |
 | Upper bearings | 12 | 3 per seated arbor whose upper pivot enters the corresponding bridge bore. |
 | Winding pinion | 8 | Both ends of the bore align with the case guides at the correct seat depth. |
 | Crown | 13 | 5 for passing the outer guide and 8 more for reaching the inner guide through a fitted pinion. |
@@ -39,6 +39,8 @@ The scorer uses the final picture’s bridge frame as the case frame. It measure
 
 A public-action omission test leaves the centre wheel on its stand while installing the bridge and the rest of the train. The resulting assembly earned **0.78**. It lost 7 points for the missing lower journal, 12 for the two open meshes and 3 for the empty upper bearing. The four bridge feet, remaining train and winding mechanism kept their credit.
 
+In offline tests on copies of a successful recording, removing all support contacts from the centre wheel and raising it 0.5 mm scored **0.78**. Removing contact under one bridge foot scored **0.98**. A zero-force fingertip contact on the bridge preserved **1.00**. Applying 0.01 N there reduced the score to **0.80**.
+
 A geometric check sampled each pair of tooth profiles at 31 positions across one conjugate pitch at the design centres, with no planar intersection. Scorer tests preserved full credit for advancing the barrel one tooth, conjugate rotations across the train and a quarter turn of the crown. A half-pitch error on the barrel lost the corresponding six points.
 
 Run `gib check tasks/watch_movement` and `gib verify tasks/watch_movement` from the checkout root to reproduce image and motion checks.
@@ -46,3 +48,5 @@ Run `gib check tasks/watch_movement` and `gib verify tasks/watch_movement` from 
 ## Asset provenance
 
 The task adapts the project’s AsPictured Assembly W1 design, including the balance and screw profiles from `tasks/assembly/projects/w1.py` and geometric primitives from `tasks/assembly/kit.py`. The meshes, collision hulls, mat, perlage, turned finish and Geneva stripes were generated for this submission and may be redistributed with the task. The lettering is rasterized Lato Bold by Łukasz Dziedzic, SIL Open Font License 1.1. No font file, manufacturer CAD, downloaded watch texture or external rendering is included. The robot and oak tabletop are supplied by the benchmark.
+
+`assets/rollout-final.png` is the full final frame at 596.273 s of the selected Astra-6.3 High x Codex rollout. It is included only for review.

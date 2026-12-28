@@ -1,5 +1,6 @@
 """Measure the bearing fits and tooth engagement in the settled assembly."""
 
+from collections import defaultdict
 from math import atan2, cos, pi, radians, remainder
 
 import numpy as np
@@ -8,21 +9,60 @@ from numpy.linalg import norm
 from scipy.spatial.transform import Rotation
 
 
-def released(record):
-    """Exclude only parts still moving or directly supported by the arm."""
+def loaded_feet(frame, points):
+    """Find which 5.38 mm radius foot pads are bearing on the plate."""
+    if not points:
+        return set()
+    bridge = frame["poses"]["bridge"]
+    inverse = Rotation.from_quat(bridge[3:]).inv()
+    local = inverse.apply(np.subtract(points, bridge[:3])) * 1000
+    return {p for p in FEET if np.any(norm(local - [*p, 24], axis=1) <= 6)}
+
+
+def support(frame):
+    """Follow positive contact forces to the fixture, including through other released parts."""
+    links = defaultdict(set)
+    held = set()
+    pads = []
+    for contact in frame["contacts"]:
+        if contact["normal_N"] <= 0:
+            continue
+        a, b = contact["bodies"]
+        if a.startswith("panda_") or b.startswith("panda_"):
+            held.update((a, b))
+            continue
+        links[a].add(b)
+        links[b].add(a)
+        if {a, b} == {"bridge", "world"}:
+            pads.append(contact["xyz"])
+
+    # A stem may rest on the pinion or vice versa. A floating pair supports neither.
+    supported = set()
+    pending = {"world"}
+    while pending:
+        name = pending.pop()
+        supported.add(name)
+        pending.update(links[name] - held - supported)
+    return supported, pads
+
+
+def resting(record):
+    """Require support, release from the robot and a steady pose throughout the final half second."""
     last = record.last
     free = set(last["poses"]) if last["seconds"] >= 0.5 else set()
+    feet = set(FEET)
     for frame in record:
         if frame["seconds"] < last["seconds"] - 0.5:
             continue
-        for contact in frame["contacts"]:
-            if any(name.startswith("panda_") for name in contact["bodies"]):
-                free.difference_update(contact["bodies"])
+        supported, foot_points = support(frame)
+        free.intersection_update(supported)
+        if "bridge" in free:
+            feet.intersection_update(loaded_feet(frame, foot_points))
         for name in list(free):
             p, q = np.array(frame["poses"][name]), np.array(last["poses"][name])
             if norm(p[:3] - q[:3]) > 0.0008 or abs(p[3:] @ q[3:]) < cos(radians(0.35)):
                 free.remove(name)
-    return free
+    return free, feet
 
 
 def square_fit(position, axes, planes, half_width):
@@ -49,7 +89,7 @@ def score(record, goals):
     pos = {k: local.apply(v[:3]) * 1000 for k, v in last.items()}
     rot = {k: (local * Rotation.from_quat(v[3:])).as_matrix() for k, v in last.items()}
     target = {k: local.apply(v[:3]) * 1000 for k, v in goal.items()}
-    free = released(record)
+    free, loaded = resting(record)
 
     def at(name, offset):
         return pos[name] + rot[name] @ offset
@@ -90,7 +130,7 @@ def score(record, goals):
     feet = 0
     caps = {}
     if bridge in free:
-        for x, y in FEET:
+        for x, y in loaded:
             offset = at(bridge, [x, y, 24]) - target[bridge] - [x, y, 24]
             if norm(offset[:2]) <= 3.5 and abs(offset[2]) <= 0.8:
                 feet += 2
