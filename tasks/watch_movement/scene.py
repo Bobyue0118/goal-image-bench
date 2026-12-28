@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from layout import GOAL, ORIGIN, SEATS, STOCK, attitude
+from layout import GOAL, ORIGIN, STOCK, attitude
 from PIL import Image
 
 from gib.sdk import Camera, Scene
@@ -17,7 +17,7 @@ FINISHES = {
     "geneva": (256, 36, -24),
 }
 CAMERAS = {
-    "initial": Camera((0.041, -0.49, 1.376), (0.041, -0.009, 0.043), fx=1800, fy=1800),
+    "initial": Camera((0.022, -0.49, 1.376), (0.022, -0.009, 0.043), fx=1460, fy=1460),
     "gear_train": Camera((0, -0.155, 0.799), (0, -0.029, 0.056), fx=1465, fy=1465),
     "bridge_and_socket": Camera((0.52, -0.145, 0.313), (0.115, -0.035, 0.067), fx=1840, fy=1840),
     "bridge_and_crown": Camera((0.208, -0.685, 0.935), (0, -0.042, 0.060), fx=2240, fy=2240),
@@ -45,20 +45,21 @@ def setup(label: str) -> Scene:
     for name in ("bench", *STOCK):
         layers, hulls, mass = load(name)
         fixed = name == "bench"
-        if fixed:
-            xyz = ORIGIN
-        elif (
+        stock = (
             label == "initial"
             or (label == "gear_train" and name in ("bridge", "crown"))
             or (label == "bridge_and_socket" and name == "crown")
-        ):
+        )
+        if fixed:
+            xyz = ORIGIN
+        elif stock:
             xyz = STOCK[name]
         else:
             xyz = np.add(ORIGIN, GOAL[name])
         scene.mesh(
             name,
             **layers[0],
-            xyzw=attitude(name).as_quat() if label == "initial" and name in SEATS else (0, 0, 0, 1),
+            xyzw=attitude(name).as_quat() if not fixed and stock else (0, 0, 0, 1),
             xyz=np.multiply(0.001, xyz),
             fixed=fixed,
             friction=0.55,
