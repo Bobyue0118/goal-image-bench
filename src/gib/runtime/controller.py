@@ -8,10 +8,11 @@ import numpy as np
 from sapien import Pose
 from sapien.wrapper.pinocchio_model import PinocchioModel
 from scipy.interpolate import CubicSpline
-from simple_rua_envs.panda.motion import JOINT_ACCELERATION, JOINT_SPEED, segment_ticks
-from simple_rua_envs.panda.physics import WRIST_LIMIT_N, Physics
+from simple_rua_envs.panda.motion import JOINT_ACCELERATION, JOINT_SPEED, MotionPlanner, segment_ticks
+from simple_rua_envs.panda.physics import PandaMotion
 from simple_rua_envs.panda.robot import ARM_DAMPING, DEFAULT_GRIPPER, PHYSICS_HZ
 
+from .control import MotionController
 from .dynamics import DT, Dynamics
 from .world import ARMATURE
 
@@ -71,7 +72,14 @@ class Arm:
         self.tcp.entity_pose = pose(state.body_q.numpy()[self.tip])
 
 
-class Controller(Physics):
+class Controller(PandaMotion, MotionController):
+    def __init__(self, arm, gripper, output, stop):
+        self.gripper = gripper
+        self.bind(arm, gripper)
+        self.origin = np.array([0, 0, arm.table["height"]])
+        self.planner = MotionPlanner(self.arm, self.tcp, self.origin, sample_segment=self.sample_segment)
+        self.initialize(output, stop, {"arm": self.wrist}, range(7))
+
     def approach_ticks(self, curve):
         """Estimate a segment duration from the robot geometry and known table plane."""
         # Probe the normalized path in a private FK buffer. Never inspect the
@@ -148,7 +156,7 @@ class Controller(Physics):
             tau[i] += model.compute_inverse_dynamics(q, dq, ddq)[:7]
         return (v + tau / ARM_DAMPING).reshape(-1, 2, 7)
 
-    def retreat_targets(self, knots):
+    def plan_retreat(self, knots):
         path = self.sample_segment(knots, retreat=True)
         return path, self.arm_velocity_targets(path, [len(path)], self.arm.qpos)
 
@@ -179,61 +187,32 @@ class Controller(Physics):
         ):
             raise ValueError("Expected the wrist camera collision box in its link frame")
         self.wrist = m.body("panda_panda_hand").id
-        self.weight = m.body_subtreemass[self.wrist] * m.opt.gravity
         self.fingers = {
             m.body("panda_" + name).id: name for name in ("panda_leftfinger", "panda_rightfinger")
         }
-        self.target = self.sim.q[:9].copy()
-        self.force = self.previous_force = 0.0
-        self.second_velocity = None
 
     def targets(self, fingers, position, velocity):
         sl = slice(7, 9) if fingers else slice(7)
         if position is not None:
             self.target[sl] = position
         if velocity.ndim == 2:
-            velocity, self.second_velocity = velocity
+            velocity, self.next_velocity = velocity
         self.sim.qd[sl] = velocity
 
-    def simulate(self):
-        sim = self.sim
-        sim.q[:9] = (sim.q[:9] + self.target) * 0.5
-        self.force = 0.0
-        if self.job and self.job["start"] == self.tick:
-            self.previous_force = None
-        for i in range(2):
-            if i:
-                sim.q[:9] = self.target
-                if self.second_velocity is not None:
-                    sim.qd[:7] = self.second_velocity
-                    self.second_velocity = None
-            sim.step()
-            if self.job and self.job["tool"] != "gripper":
-                # World-aligned interaction force at the hand's incoming joint.
-                mujoco.mj_rnePostConstraint(self.model, self.data)
-                load = self.data.cfrc_int[self.wrist, 3:] + self.weight
-                force = float(np.linalg.norm(load))
-                if self.force < WRIST_LIMIT_N <= force and "interrupted" not in self.job:
-                    # Cancel the pending drive now. Still integrate the remainder
-                    # of this tick and let the regular 100 ms retreat run once.
-                    self.target[:7] = sim.q[:7] = sim.a.joint_q.numpy()[:7]
-                    self.second_velocity = None
-                    sim.qd[:7] = 0.0
-                    self.mark(
-                        "motion.wrist_limit",
-                        step=self.step,
-                        waypoint=self.job["index"] + 1,
-                        substep=i + 1,
-                        simulation_s=(2 * self.tick + i + 1) * DT,
-                        force_n=force,
-                        previous_substep_n=self.previous_force,
-                    )
-                self.force = max(self.force, force)
-                self.previous_force = force
+    def refresh(self):
         self.arm.read()
 
-    def wrist_force(self):
-        return self.force
+    def prepare_motion(self, elapsed):
+        job = self.job
+        if elapsed <= len(job["path"]):
+            self.targets(job["tool"] == "gripper", job["path"][elapsed - 1], job["velocity"][elapsed - 1])
+
+    def finish_motion(self, elapsed):
+        job = self.job
+        if elapsed == len(job["path"]) and job["tool"] != "gripper":
+            self.targets(False, None, np.zeros(7))
+        if elapsed >= job["ends"][job["index"]]:
+            self.waypoint(elapsed)
 
     def touching(self):
         names = set()
@@ -250,20 +229,6 @@ class Controller(Physics):
                     if wrench[0] > 0:
                         names.add(self.fingers[body])
         return names
-
-    def snapshot(self):
-        q = self.sim.snapshot()
-        if not np.isfinite(q).all():
-            raise FloatingPointError(f"Non-finite Newton state at tick {self.tick}")
-        poses = q[9:].reshape(-1, 7)[:, [0, 1, 2, 6, 3, 4, 5]]
-        return dict(
-            tick=self.tick,
-            q=q[:9].tolist(),
-            state=self.measure(),
-            step=self.step,
-            moving=self.job is not None,
-            poses=dict(zip(self.sim.world.slots, poses.tolist(), strict=True)),
-        )
 
 
 def load(folder):

@@ -11,6 +11,7 @@ class Grip(Arguments):
 
 
 class Franka(Embodiment):
+    rewindable = True
     tools = {
         "move_j": ToolSpec(waypoints(7), "Move through absolute 7-joint waypoints in radians.", True),
         "move_l": ToolSpec(waypoints(7), "Straight TCP segments [x,y,z,qw,qx,qy,qz], metres.", True),
@@ -32,7 +33,7 @@ class Franka(Embodiment):
 
         from gib.runtime.controller import Controller, load
 
-        return Controller(load(folder), DEFAULT_GRIPPER, output, None, stop)
+        return Controller(load(folder), DEFAULT_GRIPPER, output, stop)
 
     def assets(self, data):
         data.update(robot="panda", yam_rack=False)

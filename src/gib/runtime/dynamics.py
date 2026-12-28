@@ -255,3 +255,29 @@ class Dynamics:
 
     def snapshot(self):
         return self.a.joint_q.numpy().copy()
+
+    def contacts(self):
+        from gib.stations.camera import TABLE_Z
+
+        model, data = self.solver.mj_model, self.solver.mj_data
+        contacts = []
+        wrench = np.empty(6)
+        for i, contact in enumerate(data.contact):
+            if contact.dist > 0:
+                continue
+            mujoco.mj_contactForce(model, data, i, wrench)
+            names = [
+                model.body(int(model.geom_bodyid[g])).name
+                if g >= 0
+                else mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_FLEX, int(f))
+                for g, f in zip(contact.geom, contact.flex, strict=True)
+            ]
+            contacts.append(
+                dict(
+                    bodies=names,
+                    normal_N=float(wrench[0]),
+                    distance_m=float(contact.dist),
+                    xyz=(contact.pos - [0.0, 0.0, TABLE_Z]).tolist(),
+                )
+            )
+        return contacts

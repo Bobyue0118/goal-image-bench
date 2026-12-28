@@ -13,6 +13,7 @@ class Exposure:
     target_ns: int
     rgb: object = None
     packet: object = None
+    checkpoint: object = None
 
 
 class Lookahead:
@@ -28,6 +29,7 @@ class Lookahead:
         self.tick = driver.physics.tick
         self.limit = min(driver.clock.limit, self.origin + self.WINDOW_NS)
         self.initial = None
+        self.barrier = False
         self.steps = driver.steps.copy()
         self.frames = []
         self.counted = self.size = 0
@@ -59,7 +61,7 @@ class Lookahead:
             self.counted += 1
         tick, shot = self._next()
         next_ns = min(tick, shot)
-        if next_ns > self.limit or self.size >= self.VIDEO_BYTES:
+        if self.barrier or next_ns > self.limit or self.size >= self.VIDEO_BYTES:
             return None
         if shot <= tick and (self.rendering is not None or len(self.frames) - self.counted >= 2):
             # At most one render and two unfinished images. Keep servicing the socket.
@@ -70,15 +72,18 @@ class Lookahead:
     def advance(self):
         d = self.driver
         if self.initial is None:
-            self.initial = d.physics.snapshot()["endpoint"]
+            self.initial = d.physics.checkpoint()
         tick, shot = self._next()
         self.now = min(tick, shot)
         if tick == self.now:
-            d.advance_tick(self.steps)
+            if not d.advance_tick(self.steps, tentative=True):
+                self.barrier = True
+                return
         if shot == self.now:
             self._drain()
             frame = d.snapshot(shot, self.steps)
             self.steps = []
+            frame.checkpoint = d.physics.checkpoint()
             self.frames.append(frame)
             if d.render_on_commit:
                 # An opaque temporal renderer must never see an unconfirmed sample.
@@ -122,10 +127,10 @@ class Lookahead:
             if not d.render_on_commit:
                 # Sever video prediction across the cut before staging replacements.
                 d.recorder.restart_encoder()
-        rollback = self.now > end
+        rollback = self.barrier or self.now > end
         if rollback:
-            checkpoint = self.frames[-1].row["endpoint"] if keep else self.initial
-            d.physics.rewind(checkpoint)
+            checkpoint = self.frames[-1].checkpoint if keep else self.initial
+            d.physics.restore(checkpoint)
             if keep:
                 d.steps = []
         else:
@@ -149,4 +154,4 @@ class Lookahead:
             d.now = self.now
         d.bridge.log("lookahead.commit", source="environment", tick=d.physics.tick,
                      data=dict(start_ns=self.origin, ahead_ns=self.now, target_ns=end,
-                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback))
+                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback, safety_barrier=self.barrier))

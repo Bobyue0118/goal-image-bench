@@ -1,59 +1,17 @@
-"""Panda control and the real-time physics loop in a dedicated worker."""
-import os
-import threading
+"""Panda planning and motion completion. The episode owns time and protection."""
 import time
-from collections import deque
 
 import numpy as np
 
-from simple_rua.environment import Event, MotionResult
+from simple_rua.environment import MotionResult
 
-from .motion import TOPDOWN_DEG, MotionPlanner, tilt_deg, timed_segment
-from .robot import ARM_DAMPING, CAMERA_HZ, GRIPPERS, HOME, PHYSICS_HZ
+from .motion import TOPDOWN_DEG, tilt_deg
+from .robot import GRIPPERS, HOME, PHYSICS_HZ
 
 FINGER_SPEED = .2
-WRIST_LIMIT_N = 50.
-BACKTRACK_TICKS = PHYSICS_HZ // 10
-MAX_PENDING = 3
-CAMERA_TIMEOUT_NS = 5_000_000_000
 
 
-def deadlines(tick, frame, physics_hz=PHYSICS_HZ, camera_hz=CAMERA_HZ):
-    return ((tick + 1) * 1_000_000_000 // physics_hz, frame * 1_000_000_000 // camera_hz)
-
-
-class Physics:
-    sample_segment = staticmethod(timed_segment)
-
-    def __init__(self, env, gripper, output, published, stop):
-        self.env, self.gripper = env, gripper
-        self.bind(env, gripper)
-        self.history = np.empty((BACKTRACK_TICKS, 7), dtype=np.float32)
-        self.origin = np.array([0, 0, env.table["height"]])
-        self.planner = MotionPlanner(self.arm, self.tcp, self.origin, sample_segment=self.sample_segment)
-        self.init_clock(output, published, stop)
-
-    def init_clock(self, output, published, stop):
-        self.tick = self.step = 0
-        self.job = None
-        self.lock = threading.Condition()
-        self.pending = deque()
-        self.host_steps = self.cycles = None
-        self.call = None
-        self.output, self.published, self.stop = output, published, stop
-
-    def mark(self, event, **data):
-        if self.call is not None and event.startswith("motion."):
-            data["call"] = self.call
-        row = Event(event, self.tick, data)
-        self.output.send(row)
-        return row.mono_ns
-
-    def touching(self):
-        # Ignore nearby pairs without a contact impulse.
-        return {b.entity.name for c in self.env.scene.get_contacts()
-                if any(p.impulse @ p.impulse > 1e-12 for p in c.points) for b in c.bodies}
-
+class PandaMotion:
     def measure(self):
         pose, q = self.tcp.entity_pose, self.arm.qpos
         touching = self.touching()
@@ -124,19 +82,6 @@ class Physics:
                 self.planner.model.compute_forward_kinematics(q)
                 pose = base * self.planner.model.get_link_pose(self.planner.tip)
 
-    def arm_velocity_targets(self, path, ends, current):
-        """Add inertial feedforward through the existing torque-limited PD drives."""
-        velocity = np.diff(path, axis=0, prepend=current[None, :7]) * PHYSICS_HZ
-        velocity[np.array(ends)-1] = 0
-        acceleration = np.diff(velocity, axis=0, prepend=np.zeros((1, 7))) * PHYSICS_HZ
-        q = current.copy()
-        for ref, a, v in zip(path, acceleration, velocity, strict=True):
-            q[:7] = ref
-            mass = self.planner.model.compute_generalized_mass_matrix(q)
-            # A velocity bias of tau / Kd adds tau = M(q) @ qdd before saturation.
-            v += mass[:7, :7] @ a / ARM_DAMPING
-        return velocity
-
     def planning_state(self):
         with self.lock:
             if self.job is not None:
@@ -170,72 +115,6 @@ class Physics:
                       plan_ms=round(plan_ms, 4), plan_tick=plan_tick, plan_start_ns=begin, plan_end_ns=planned)
             return req
 
-    def drive(self, tool, args):
-        req = self.submit(tool, args)
-        with self.lock:
-            self.lock.wait_for(lambda: "result" in req or self.stop.is_set(),
-                               timeout=30 + len(req["path"]) / PHYSICS_HZ)
-            if "result" not in req:
-                raise TimeoutError(f"Physics clock stopped during motion {self.step} at tick {self.tick}")
-            return req["result"]
-
-    def commands(self, connection):
-        """Serialize planning. The clock runs even when no client is connected."""
-        try:
-            while not self.stop.is_set():
-                if not connection.poll(.1):
-                    continue
-                tool, args, self.call, sent = connection.recv()
-                received = time.monotonic_ns()
-                try:
-                    if tool == "get_robot_state":
-                        with self.lock:
-                            result = self.measure()
-                    elif tool == "solve_ik":
-                        result = self.solve_ik(**args)
-                    elif tool == "validate_actions":
-                        result = self.validate_actions(**args)
-                    else:
-                        result = self.drive(tool, args)
-                except (ValueError, RuntimeError, TimeoutError) as error:
-                    result = error
-                if self.cycles is not None and self.call is not None:
-                    with self.lock:
-                        self.mark("command.return", call=self.call, tool=tool, sent_ns=sent,
-                                  received_ns=received, failed=isinstance(result, Exception))
-                self.call = None
-                connection.send(result)
-        finally:
-            self.stop.set()
-
-    def wrist_force(self):
-        # PhysX reports the supporting reaction in the incoming joint frame.
-        reading = self.arm.get_link_incoming_joint_forces()[self.hand.index, :3]
-        rotation = (self.hand.entity_pose * self.sensor).to_transformation_matrix()[:3, :3]
-        return float(np.linalg.norm(rotation @ reading + self.weight))
-
-    def retreat_targets(self, knots):
-        path = timed_segment(knots)
-        velocity = np.diff(path, axis=0, prepend=knots[:1]) * PHYSICS_HZ
-        velocity[-1] = 0
-        return path, velocity
-
-    def backtrack(self, force, elapsed):
-        job = self.job
-        q = self.arm.qpos[:7]
-        error = np.max(np.abs(q - job["path"][min(elapsed, len(job["path"]))-1]))
-        n = min(self.tick, BACKTRACK_TICKS)
-        indices = (self.tick - 1 - np.arange(n)) % BACKTRACK_TICKS
-        # Replay measured joints in reverse, easing in and out within velocity limits.
-        path, velocity = self.retreat_targets(np.vstack((q, self.history[indices])))
-        interrupted = job["index"] + 1
-        self.mark("motion.backtrack", step=self.step, waypoint=interrupted, force_n=force,
-                  joint_error_rad=float(error), source_tick=self.tick-n, target=path[-1].tolist(),
-                  duration_ticks=len(path))
-        job.update(start=self.tick, path=path, velocity=velocity, ends=[len(path)], index=0,
-                   interrupted=interrupted, detail=f"Wrist force {force:.1f} N reached the {WRIST_LIMIT_N:g} N "
-                   f"limit. Commanded one retreat to the pose from {1000*n/PHYSICS_HZ:g} ms earlier")
-
     def waypoint(self, elapsed):
         job, arm = self.job, self.arm
         i = job["index"]
@@ -246,8 +125,8 @@ class Physics:
         if final and elapsed-end < 75:
             if gripping or error > .01 or np.max(np.abs(arm.qvel[:7])) > .04:
                 return
-        motion = "completed" if "interrupted" not in job and error <= .06 else "stalled"
-        waypoint = job.get("interrupted", i+1)
+        motion = "completed" if error <= .06 else "stalled"
+        waypoint = i+1
         measured = self.measure()
         self.mark("motion.waypoint", step=self.step, index=waypoint, measured=measured, motion=motion)
         if motion == "stalled":
@@ -258,76 +137,3 @@ class Physics:
         job["result"] = MotionResult(self.step, self.tick, motion, waypoint, job.get("detail", ""))
         self.mark("motion.end", step=self.step, motion=motion, measured=measured)
         self.job = None
-        self.lock.notify_all()
-
-    def snapshot(self):
-        return dict(tick=self.tick, q=self.arm.qpos.tolist(), state=self.measure(),
-                    step=self.step, moving=self.job is not None,
-                    poses={k: obj.entity.pose.p.tolist() + obj.entity.pose.q.tolist()
-                           for k, obj in self.env.objects.items()})
-
-    def sample(self, paused_ns):
-        now = time.monotonic_ns()
-        sample = self.snapshot()
-        sample.update(wall_ns=time.time_ns(), mono_ns=now, paused_ns=paused_ns)
-        if self.host_steps is not None:
-            sample["host"] = dict(physics_pid=os.getpid(), advances=self.host_steps,
-                                  measured_ns=time.monotonic_ns())
-            self.host_steps = []
-            if self.cycles is not None:
-                sample["host"]["cycles"] = self.cycles
-                self.cycles = []
-        self.output.send(sample)
-        self.pending.append(self.tick)
-        return now
-
-    def drain(self):
-        published = self.published.value
-        while self.pending and self.pending[0] <= published:
-            self.pending.popleft()
-        if len(self.pending) < MAX_PENDING:
-            return 0
-        begin = self.mark("camera.pause", pending=len(self.pending), published_tick=published)
-        while self.published.value < self.tick:
-            if self.stop.wait(.002):
-                return self.mark("camera.stop", published_tick=self.published.value) - begin
-            if time.monotonic_ns() - begin >= CAMERA_TIMEOUT_NS:
-                self.mark("camera.timeout")
-                raise TimeoutError(f"Camera failed to drain at tick {self.tick}")
-        return self.mark("camera.resume", published_tick=self.published.value) - begin
-
-    def targets(self, fingers, position, velocity):
-        joints = self.arm.active_joints[7:] if fingers else self.arm.active_joints[:7]
-        if len(joints) != len(velocity) or (position is not None and len(joints) != len(position)):
-            raise ValueError("Drive target count does not match the joint group")
-        for i, joint in enumerate(joints):
-            if position is not None:
-                joint.set_drive_target(position[i])
-            joint.set_drive_velocity_target(velocity[i])
-
-    def simulate(self):
-        self.arm.qf = self.arm.compute_passive_force()
-        self.env.scene.step()
-
-    def advance(self):
-        self.history[self.tick % BACKTRACK_TICKS] = self.arm.qpos[:7]
-        job = self.job
-        if job:
-            elapsed = self.tick + 1 - job["start"]
-            if elapsed <= len(job["path"]):
-                pos, vel = job["path"][elapsed-1], job["velocity"][elapsed-1]
-                self.targets(job["tool"] == "gripper", pos, vel)
-        self.simulate()
-        self.tick += 1
-        if not job:
-            return
-        if elapsed == len(job["path"]) and job["tool"] != "gripper":
-            # The final braking torque applies for one tick only.
-            self.targets(False, None, np.zeros(7))
-        if job["tool"] != "gripper" and "interrupted" not in job:
-            force = self.wrist_force()
-            if force >= WRIST_LIMIT_N:
-                self.backtrack(force, elapsed)
-                return
-        if elapsed >= job["ends"][job["index"]]:
-            self.waypoint(elapsed)

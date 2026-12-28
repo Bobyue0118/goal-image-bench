@@ -3,7 +3,6 @@
 import json
 from contextlib import contextmanager
 
-import mujoco
 import numpy as np
 import warp as wp
 from simple_rua.environment import Evaluation, Goal, TaskSpec
@@ -11,6 +10,8 @@ from simple_rua.recording.driver import TargetDriver
 
 from gib.embodiments import resolve
 from gib.registry.evidence import RENDERER
+from gib.runtime.safety import POLICY
+from gib.runtime.session import Runtime
 from gib.stations.camera import TABLE_Z
 from gib.validation.views import compare
 
@@ -19,6 +20,7 @@ def robot_spec(p):
     device = resolve(p.task.station)
     robot = device.describe(p.sensor.world)
     robot["tools"] = {k: v.description for k, v in device.tools.items()}
+    robot["wrist_protection"] = POLICY
     robot["camera"] = p.cameras["initial"]
     robot["goal_cameras"] = [p.cameras[k] for k in p.task.goals]
     return robot
@@ -61,7 +63,10 @@ class Episode:
         )
 
     def public_state(self, state):
-        return self.embodiment.public_state(state)
+        public = self.embodiment.public_state(state)
+        if "safety" in state:
+            public["safety"] = state["safety"]
+        return public
 
     def reset_render_history(self):
         self.p.sensor.reset_history()
@@ -94,7 +99,7 @@ class Driver(TargetDriver):
     def open_controller(self, stop):
         with wp.ScopedDevice("cpu"):
             p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
-        yield p
+        yield Runtime(p, rewindable=self.lookahead)
 
     def after_tick(self):
         sim = self.physics.sim
@@ -106,10 +111,7 @@ class Driver(TargetDriver):
     def snapshot(self, target_ns, steps):
         exposure = super().snapshot(target_ns, steps)
         row = exposure.row
-        p = self.physics
-        poses = {k: np.asarray(v)[[0, 1, 2, 4, 5, 6, 3]] for k, v in row["poses"].items()}
-        poses.update(p.sim.world.nodes(p.sim.a))
-        row["poses"] = poses
+        poses = row["poses"]
         row["public_poses"] = {}
         for k, pose in poses.items():
             a = np.array(pose, dtype=float)
@@ -121,27 +123,6 @@ class Driver(TargetDriver):
             for k, pose in self.env.p.layouts["initial"].items():
                 if not np.allclose(poses[k], pose, atol=1e-6, rtol=0):
                     raise ValueError(f"{k} differs from the declared initial state")
-        contacts = []
-        wrench = np.empty(6)
-        for i, contact in enumerate(p.data.contact):
-            if contact.dist > 0:
-                continue
-            mujoco.mj_contactForce(p.model, p.data, i, wrench)
-            names = [
-                p.model.body(int(p.model.geom_bodyid[g])).name
-                if g >= 0
-                else mujoco.mj_id2name(p.model, mujoco.mjtObj.mjOBJ_FLEX, int(f))
-                for g, f in zip(contact.geom, contact.flex, strict=True)
-            ]
-            contacts.append(
-                dict(
-                    bodies=names,
-                    normal_N=float(wrench[0]),
-                    distance_m=float(contact.dist),
-                    xyz=(contact.pos - [0.0, 0.0, TABLE_Z]).tolist(),
-                )
-            )
-        row["contacts"] = contacts
         return exposure
 
     def evaluate(self, exposure, terminal=False):

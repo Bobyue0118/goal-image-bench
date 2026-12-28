@@ -59,7 +59,7 @@ class DualYam(Embodiment):
     def create_controller(self, folder, output, stop):
         from gib.runtime.yam import YamController, load
 
-        return YamController(load(folder), "yam", output, None, stop)
+        return YamController(load(folder), output, stop)
 
     def assets(self, data):
         data.update(robot="yam", yam_rack=True)

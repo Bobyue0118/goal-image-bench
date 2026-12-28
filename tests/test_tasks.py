@@ -154,14 +154,16 @@ class Contract(unittest.TestCase):
 
         from gib.runtime import controller
         from gib.runtime.build import compile_scene
+        from gib.runtime.session import Runtime
 
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
         compile_scene(folder, "franka", {"initial": Scene()})
         with wp.ScopedDevice("cpu"):
             arm = controller.load(folder)
             c = controller.Controller(
-                arm, DEFAULT_GRIPPER, SimpleNamespace(send=lambda row: None), None, threading.Event()
+                arm, DEFAULT_GRIPPER, SimpleNamespace(send=lambda row: None), threading.Event()
             )
+        runtime = Runtime(c, rewindable=False)
         hand = arm.rig["robot"]["gripper"]
         self.assertEqual(hand["type"], DEFAULT_GRIPPER)
         self.assertEqual(hand["width_limits"], [0, GRIPPERS[DEFAULT_GRIPPER]])
@@ -177,7 +179,7 @@ class Contract(unittest.TestCase):
             c.submit("gripper", {"width": width})
             with c.lock:
                 for _ in range(250):
-                    c.advance()
+                    runtime.advance()
                     if c.job is None:
                         break
             self.assertIsNone(c.job)
@@ -193,37 +195,43 @@ class Contract(unittest.TestCase):
         scene.cloth("square", nodes, [[0, 2, 3], [0, 3, 1]])
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
         compile_scene(folder, "dual_yam", {"initial": scene, "goal": scene})
-        c = yam.YamController(
-            yam.load(folder), "yam", SimpleNamespace(send=lambda row: None), None, threading.Event()
+        from gib.runtime.session import Runtime
+
+        c = Runtime(
+            yam.YamController(yam.load(folder), SimpleNamespace(send=lambda row: None), threading.Event()),
+            rewindable=True,
         )
 
         def particles():
             return np.stack([c.sim.a.particle_q.numpy(), c.sim.a.particle_qd.numpy()])
 
         c.advance()
-        endpoint = c.snapshot()["endpoint"]
+        endpoint = c.checkpoint()
         before = particles()
         c.advance()
         after = particles()
         self.assertFalse(np.array_equal(before, after))
-        bad = endpoint[1].copy()
+        from dataclasses import replace
+
+        arrays, before_step, ncon = endpoint.physics
+        bad = arrays.copy()
         del bad["particle_qd"]
         with self.assertRaisesRegex(ValueError, "particle_qd"):
-            c.rewind((endpoint[0], bad))
+            c.restore(replace(endpoint, physics=(bad, before_step, ncon)))
         self.assertEqual(c.tick, 2)
         np.testing.assert_array_equal(particles(), after)
 
         for _ in range(32):
             c.advance()
-        self.assertGreater(c.data.ncon, 0)
+        self.assertGreater(c.controller.data.ncon, 0)
         c.sim.a.particle_f.numpy()[0, 0] = 1
         c.sim.b.body_f.numpy()[0, 0] = 1
         c.sim.control.joint_f.numpy()[0] = 1
-        c.rewind(endpoint)
-        self.assertEqual(c.data.ncon, 0)
+        c.restore(endpoint)
+        self.assertEqual(c.controller.data.ncon, 0)
         np.testing.assert_array_equal(particles(), before)
-        for name, array in c.snapshot()["endpoint"][1].items():
-            np.testing.assert_array_equal(array, endpoint[1][name], err_msg=name)
+        for name, array in c.checkpoint().physics[0].items():
+            np.testing.assert_array_equal(array, arrays[name], err_msg=name)
         c.advance()
         np.testing.assert_array_equal(particles(), after)
 
@@ -305,7 +313,9 @@ class Contract(unittest.TestCase):
         self.assertFalse(parser().parse_args(["eval", "x"]).fast)
         self.assertTrue(parser().parse_args(["eval", "x", "--fast"]).fast)
         self.assertEqual(
-            Opening("", {}, (), {"image_path": "start"}, tuple(dict(image_path=f"g{i}") for i in range(1, 4))).images,
+            Opening(
+                "", {}, (), {"image_path": "start"}, tuple(dict(image_path=f"g{i}") for i in range(1, 4))
+            ).images,
             ("g1", "g2", "g3", "start"),
         )
 

@@ -26,6 +26,7 @@ class Controller:
         self.lock = threading.Lock()
         self.tick = self.step = 0
         self.job = None
+        self.controller = self
 
     def snapshot(self):
         return dict(tick=self.tick, step=self.step, moving=bool(self.job), state={"tick": self.tick})
@@ -44,7 +45,7 @@ class Controller:
         self.job = dict(end=self.tick + args["ticks"], status=args.get("status", "completed"))
         return self.job
 
-    def solve_ik(self):
+    def query(self, tool, args):
         return dict(tick=self.tick)
 
 

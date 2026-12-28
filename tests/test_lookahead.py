@@ -24,13 +24,20 @@ class World:
         self.job = None
         self.restores = []
 
-    def advance(self):
+    def is_idle(self):
+        return self.job is None
+
+    def advance(self, *, tentative=False):
         self.tick += 1
+        return True
+
+    def checkpoint(self):
+        return self.tick
 
     def snapshot(self):
-        return dict(tick=self.tick, step=0, moving=False, state={"tick": self.tick}, endpoint=self.tick)
+        return dict(tick=self.tick, step=0, moving=False, state={"tick": self.tick})
 
-    def rewind(self, tick):
+    def restore(self, tick):
         self.restores.append(tick)
         self.tick = tick
 

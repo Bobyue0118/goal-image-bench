@@ -11,14 +11,13 @@ import warp as wp
 from scipy.spatial.transform import Rotation
 from simple_rua.environment import MotionResult
 from simple_rua_envs import yam
-from simple_rua_envs.panda.physics import Physics
 from simple_rua_envs.panda.robot import PHYSICS_HZ
 from simple_rua_envs.yam import FORWARD, HOME, OPEN, SIDES
 from yam_arena import YAM_URDF, station
 from yam_arena import constants as c
 from yam_arena.analysis import read_stl
 
-from .checkpoint import RecordEndpoint
+from .control import MotionController
 from .dynamics import Dynamics
 from .world import World, xf
 
@@ -159,17 +158,17 @@ def load(folder):
         return Dynamics(folder, world=YamWorld)
 
 
-class YamMotion(Physics):
+class YamController(MotionController):
     """One clock, one synchronized pair of targets and a shared contact solver."""
 
-    def __init__(self, sim, gripper, output, published, stop):
-        self.sim, self.gripper = sim, gripper
+    def __init__(self, sim, output, stop):
+        self.sim = sim
         self.model = m = sim.solver.mj_model
         self.data = sim.solver.mj_data
         self.fingers = {m.body(f"{side}_yam_tip_{tip}").id: side for side in SIDES for tip in SIDES}
         self.origin = np.array([0.0, 0.0, sim.world.table["height"]])
-        self.target = sim.q[:16].copy()
-        self.init_clock(output, published, stop)
+        wrists = {side: m.body(f"{side}_yam_gripper").id for side in SIDES}
+        self.initialize(output, stop, wrists, [*range(6), *range(8, 14)])
 
     def solve_ik(self, x, y, z, yaw=None, quat_wxyz=None, arm=None):
         if arm not in SIDES:
@@ -211,18 +210,30 @@ class YamMotion(Physics):
             )
             return self.job
 
-    def advance(self):
+    def plan_retreat(self, history):
+        # A common time parametrization preserves coordination even when only one wrist hit.
+        speed = np.tile(np.minimum(yam.SPEED[:6], 1.5), 2)
+        span = len(history) - 1
+        delta = np.abs(np.diff(history, axis=0))
+        n = max(2, int(np.ceil(1.5 * span * PHYSICS_HZ * (delta / speed).max())))
+        if n > 85 * PHYSICS_HZ:
+            raise ValueError("Retreat exceeds the YAM motion window")
+        t = np.arange(1, n + 1) / n
+        u = (t * t * (3 - 2 * t) * span)[:, None]
+        i = np.minimum(u[:, 0].astype(int), span - 1)
+        path = history[i] + (u - i[:, None]) * (history[i + 1] - history[i])
+        limits = np.tile(yam.LIMITS, (2, 1))
+        if np.any(path < limits[:, 0] - 1e-6) or np.any(path > limits[:, 1] + 1e-6):
+            raise ValueError("Retreat outside YAM joint range")
+        return path, None
+
+    def prepare_motion(self, elapsed):
         job = self.job
-        if job:
-            elapsed = self.tick + 1 - job["start"]
-            self.target[:] = job["path"][min(elapsed, len(job["path"])) - 1]
-        self.sim.q[:16] = 0.5 * (self.sim.q[:16] + self.target)
-        self.sim.step()
-        self.sim.q[:16] = self.target
-        self._before_solve = self._capture()
-        self.sim.step()
-        self.tick += 1
-        if not job or elapsed < job["ends"][job["index"]]:
+        self.target[:] = job["path"][min(elapsed, len(job["path"])) - 1]
+
+    def finish_motion(self, elapsed):
+        job = self.job
+        if elapsed < job["ends"][job["index"]]:
             return
         index = job["index"] + 1
         final = index == len(job["ends"])
@@ -240,7 +251,6 @@ class YamMotion(Physics):
         job["result"] = MotionResult(self.step, self.tick, motion, index)
         self.mark("motion.end", step=self.step, motion=motion, measured=measured)
         self.job = None
-        self.lock.notify_all()
 
     def touching(self):
         touched = set()
@@ -264,34 +274,10 @@ class YamMotion(Physics):
             state[side] = dict(
                 xyz=xyz.round(6).tolist(), quat_wxyz=r.as_quat(scalar_first=True).round(7).tolist()
             )
-        return state
-
-    def snapshot(self):
-        q = self.sim.snapshot()
-        if not np.isfinite(q).all():
-            raise FloatingPointError(f"Non-finite YAM state at tick {self.tick}")
-        state = self.measure()
         contacts = self.touching()
         state.update(
             width=min(state["joint_pos"][6::7]) * OPEN,
             left_contact="left" in contacts,
             right_contact="right" in contacts,
         )
-        poses = q[16:].reshape(-1, 7)[:, [0, 1, 2, 6, 3, 4, 5]]
-        return dict(
-            tick=self.tick,
-            q=q[:16].tolist(),
-            step=self.step,
-            state=state,
-            moving=self.job is not None,
-            poses=dict(zip(self.sim.world.slots, poses.tolist(), strict=True)),
-        )
-
-
-class YamController(RecordEndpoint, YamMotion):
-    def rewind(self, endpoint):
-        """Restore an idle tick in this episode, keeping the original time base."""
-        meta, arrays = endpoint
-        if self.job is not None or meta["job"] is not None:
-            raise ValueError("Cannot speculate through an active YAM motion")
-        self._rewind_idle(meta, arrays)
+        return state

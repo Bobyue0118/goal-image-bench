@@ -99,12 +99,17 @@ class TargetDriver:
         self.render(exposure)
         return self.evaluate(exposure, terminal)
 
-    def advance_tick(self, steps):
+    def advance_tick(self, steps, *, tentative=False):
         start = time.monotonic_ns()
         with self.physics.lock:
-            self.physics.advance()
+            if tentative:
+                if not self.physics.advance(tentative=True):
+                    return False
+            else:
+                self.physics.advance()
         steps.append((start, time.monotonic_ns()))
         self.after_tick()
+        return True
 
     def commit_ticks(self, count):
         """Publish retained per-tick evidence if the environment records it."""
@@ -155,7 +160,7 @@ class TargetDriver:
 
     def released(self):
         """Only a completed response handoff starts an idle lookahead window."""
-        if self.lookahead and not self.stop.is_set() and self.physics.job is None:
+        if self.lookahead and not self.stop.is_set() and self.physics.is_idle():
             self.ahead = Lookahead(self)
 
     def read_clock(self):
@@ -177,15 +182,15 @@ class TargetDriver:
         if tool == "get_robot_state":
             return p.measure()
         if not self.spec.tools[tool].motion:
-            return getattr(p, tool)(**args)
+            return p.query(tool, args)
         self.advance("grid", self.now + (-self.now % self.period))
-        p.call = bridge_call.get()
+        p.controller.call = bridge_call.get()
         try:
             job = p.submit(tool, args)
             self.advance("motion", self.clock.limit, job=job, step=p.step, tool=tool)
             return job["result"]
         finally:
-            p.call = None
+            p.controller.call = None
 
     def observe(self, key, end_tick):
         shot = self.camera.observe(self.now, end_tick * self.period)
