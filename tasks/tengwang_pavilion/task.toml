@@ -1,5 +1,6 @@
 [task]
 id = "tengwang_pavilion"
+name = "Assemble a wooden model of Tengwang Pavilion"
 version = "1.3.0"
 station = "dual_yam"
 time_limit_s = 900
