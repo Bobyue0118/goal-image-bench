@@ -1,5 +1,6 @@
 [task]
 id = "rainbow_rattle"
+name = "Fit the colored rods and close a wooden rolling rattle"
 version = "2.1.1"
 station = "dual_yam"
 time_limit_s = 900

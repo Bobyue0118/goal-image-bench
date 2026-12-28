@@ -50,3 +50,5 @@ On copies of the completed trace, exchanging the two yellow staves preserved 48/
 ## Provenance
 
 This task adapts the author's AsPictured D12 rainbow rolling rattle. It preserves the full end wheels, independent staves, socket pattern, colour cycle and two captive balls. The assembly pedestal is separate from the forked stand to give the two arms room to turn the roller. The contributor created the geometry, procedural wood textures, inlays and arm trajectories for redistribution with Goal Image Bench. The shared station provides the robots, table and lighting under the existing notices in `THIRD_PARTY.md`.
+
+The full final frame of the selected Astra High run appears in `assets/rollout-final.png`. At 882.442 s, all twelve rods have entered the first wheel, but the second wheel rests on their tips. The two forks remain empty.
