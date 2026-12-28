@@ -1,0 +1,8 @@
+[task]
+id = "keystone_bridge"
+version = "1.0.0"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["centering", "crossing", "profile"]
