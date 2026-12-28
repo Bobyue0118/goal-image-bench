@@ -2,6 +2,7 @@
 
 import json
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 from scipy.spatial.transform import Rotation
@@ -44,6 +45,17 @@ def check(run):
     suffix = score(closed, goals)
     assert suffix["components"]["centering"] == 0
     assert suffix["progress"] == 0.85
+    # One stone sits on its abutment while the other lies farther out on the same side.
+    # In the model run this happened on both banks. Test both assignments for each bank.
+    for seated, loose in (SEATS, SEATS[::-1]):
+        side = -1 if seated == SEATS[0] else 1
+        single = deepcopy(Frames(frames[:13]))
+        for row in single:
+            row["poses"][seated] = goals["crossing"][seated][:]
+            row["poses"][loose][:2] = [side * 0.16, -0.20]
+        assert score(single, goals)["progress"] == 0.07
+        exchange(single, SEATS)
+        assert score(single, goals)["progress"] == 0.07
     exchange(frames, HAUNCHES)
     assert score(frames, goals)["progress"] == 1
     exchange(frames, SEATS)

@@ -38,11 +38,15 @@ def loads(frame):
     return pairs, held
 
 
-def assign(poses):
-    # The springers can exchange places independently of the two haunches.
+def assign(poses, goal):
+    # A loose stone can cross the bridge without displacing its seated mate.
+    def fit(slot, part):
+        return alignment(poses[part], goal[slot], part != slot)
+
     slots = {k: k for k in poses}
-    for pair in (SEATS, HAUNCHES):
-        slots.update(zip(pair, sorted(pair, key=lambda k: poses[k][0])))
+    for a, b in (SEATS, HAUNCHES):
+        if fit(a, b) + fit(b, a) > fit(a, a) + fit(b, b):
+            slots[a], slots[b] = b, a
     return slots
 
 
@@ -57,7 +61,7 @@ def centering(frame, goal):
     hull = alignment(poses["packet"], goal["packet"])
     if hull == 0:
         return 0.0
-    slots = assign(poses)
+    slots = assign(poses, goal)
     points = hull
     for k in HAUNCHES:
         part = slots[k]
@@ -69,7 +73,7 @@ def centering(frame, goal):
 def final_state(frame, goal, stationary):
     poses = frame["poses"]
     pairs, held = loads(frame)
-    slots = assign(poses)
+    slots = assign(poses, goal)
 
     def fit(k):
         part = slots[k]
