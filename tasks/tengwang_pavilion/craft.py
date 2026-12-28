@@ -182,13 +182,13 @@ class Craft:
             self.box("light", 0, -d, 18.6, length + 1, 2.6, 1.95)
             if side in (0, 2):
                 for s in (-1, 1):
-                    self.rail(62, 67, 21, 6, 5, True, s * 59)
-                    self.box("light", s * 59, -67, 21.6, 62, 9, 1.2)
+                    self.rail(68, 67, 21, 6, 6, True, s * 62)
+                    self.box("light", s * 62, -67, 21.6, 68, 9, 1.2)
                 if side == 2:
                     self.rail(56, 67, 21, 6, 5, True)
             else:
-                self.rail(131, 84, 21, 6, 10, True)
-                self.box("light", 0, -84, 21.6, 131, 6, 1.2)
+                self.rail(131, 96, 21, 6, 10, True)
+                self.box("light", 0, -96, 21.6, 131, 6, 1.2)
             if side in (0, 2):
                 self.box("cedar", 0, -25, 24, 88, 6, 6)
                 self.box("ochre", 0, -25, 27.03, 82, 0.7, 0.1)
@@ -288,18 +288,19 @@ class Craft:
         self.frame(0 if name == "portico" else 2)
         for side in (-1, 1):
             x = side * 57.5
-            self.box("cedar", x, 0, 6.8, 27, 23, 13.6)
+            # The cheeks of the open mortise share the width and height
+            # of the contact solids. Leave the gap visible on both faces.
+            self.box("cedar", x, 0, 5.5, 27, 24, 11)
+            self.box("vermilion", side * 50, 0, 28.5, 12, 24, 7)
+            self.box("cedar", side * 43.25, 0, 16, 1.5, 24, 32)
             for j in range(3):
-                self.box("vermilion", x + (j - 1) * 8, -11.61, 4.7, 7.5, 0.3, 6.4)
-                self.box("ochre", x + (j - 1) * 8, -11.81, 4.7, 0.44, 0.15, 4.2)
-            self.box("ochre", x, -11.96, 10.2, 27, 0.14, 0.37)
-            self.box("teal", x, -11.6, 9.3, 27, 0.6, 2)
-            self.box("vermilion", x, 0, 13, 27, 24, 2)
-            self.box("vermilion", side * 74, 0, 16, 6, 23.8, 32)
-            for level in (2.4, 29.5):
-                self.box("teal", side * 74, 0, level, 6.1, 24, 3)
-                self.box("ochre", side * 74, 0, level, 6.2, 24.1, 0.67)
-            self.box("ochre", side * 74, -11.94, 26, 5.4, 0.12, 1)
+                self.box("vermilion", x + (j - 1) * 8, -12.06, 4.5, 7.5, 0.25, 6.4)
+                self.box("ochre", x + (j - 1) * 8, -12.22, 4.5, 0.44, 0.12, 4.2)
+            self.box("teal", x, -12.06, 9.4, 27, 0.3, 1.8)
+            self.box("ochre", x, -12.25, 9.4, 27, 0.1, 0.37)
+            self.box("teal", side * 50, -12.06, 28.4, 12, 0.3, 3.1)
+            self.box("ochre", side * 50, -12.25, 28.4, 12, 0.1, 0.67)
+            self.box("brass", side * 55, 0, 32, 1.4, 23.9, 0.1)
         self.facade(81, 12, 0, 32, 5, name, name == "portico")
         self.box("lacquer", 0, 10.9, 16, 85, 2, 31.9)
         for x in np.arange(-40, 41, 10):
@@ -309,25 +310,29 @@ class Craft:
         self.frame(1 if name == "east" else 3)
         self.facade(48, 9, 0, 32, 3, doors=name == "west")
         self.box("cedar", 0, 8, 16, 53, 2, 31.9)
+        self.box("cedar", 0, 0, 34, 52, 16, 4)
+        self.box("teal", 0, -8.04, 34, 52, 0.12, 2.1)
+        self.box("ochre", 0, -8.15, 34, 52, 0.1, 0.37)
         for s in (-1, 1):
             x = s * 41.5
-            self.box("cedar", x, 0, 17.5, 29, 18, 3)
-            self.box("teal", x, -8, 19.5, 29, 2, 1.3)
-            self.box("vermilion", x, 0, 30, 29, 17.9, 4)
-            self.box("celadon", x, -8.96, 29, 29, 0.12, 0.97)
-            # The two cross ties carry different inlaid patterns.
-
-            self.box("teal" if name == "east" else "lacquer", x, 0, 32, 25, 14, 0.08)
+            # A projecting horizontal tenon carries a narrow raised shoulder.
+            self.box("cedar", x, 0, 17, 29, 23, 6)
+            self.box("ochre", x, 8, 20, 28, 1, 0.1)
+            self.box("ochre", s * 56.05, 0, 17, 0.12, 23, 0.54)
+            self.box("lacquer", x, -3.5, 25, 28.9, 4, 10)
+            self.box("vermilion", x, -6.5, 30, 29, 10, 4)
+            self.box("celadon", x, -11.55, 29, 29, 0.12, 0.97)
+            self.box("teal" if name == "east" else "lacquer", x, -6.5, 32, 26, 9.5, 0.08)
             for j in range(1 if name == "west" else 2):
                 centre = x + (j - 0.5) * 8 if name == "east" else x
                 for a, b in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
-                    self.tube("ochre", [(centre + 4 * a, 0, 32.1), (centre, 4 * b, 32.1)], 0.38, 6)
-            for j in range(5):
-                self.box("vermilion", s * 55.93, -6 + j * 3, 23.6, 0.16, 1.6, 8.78)
+                    self.tube("ochre", [(centre + 3.5 * a, -6.5, 32.1), (centre, 3.5 * b - 6.5, 32.1)], 0.38, 6)
+            for j in range(3):
+                self.box("vermilion", s * 55.93, -3.5 - j * 3, 24, 0.16, 1.6, 8)
             for j in range(2):
                 colx = s * (33 + j * 16)
-                self.column(colx, -5.3, 18, 28, 1.8)
-                self.bracket(colx, -5.2, 26.5, 0.68)
+                self.column(colx, -8, 20, 28, 1.68)
+                self.bracket(colx, -8, 26.1, 0.6)
         if name == "east":
             t = np.linspace(0, 2 * np.pi, 25)
             self.tube("ochre", np.c_[5.5 * np.cos(t), np.full_like(t, -3.9), 13 + 5.5 * np.sin(t)], 0.47)

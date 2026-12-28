@@ -15,10 +15,10 @@ PARTS = [
     ("portico", -190, 122, 12, 0, -174, 21, 28),
     ("west", -342, 78, -13, -58, -130, 21, 22),
     ("east", 340, 74, 15, 58, -130, 21, 22),
-    ("gallery", -258, -95, -9, 0, -130, 53, 69),
-    ("balcony", 243, -108, 14, 0, -130, 90, 52),
-    ("attic", -73, 28, -16, 0, -130, 125, 39),
-    ("crown", 89, 22, 22, 0, -130, 151, 21),
+    ("gallery", -258, -95, -9, 0, -130, 57, 69),
+    ("balcony", 243, -108, 14, 0, -130, 94, 52),
+    ("attic", -73, 28, -16, 0, -130, 129, 39),
+    ("crown", 89, 22, 22, 0, -130, 155, 21),
 ]
 # Main overhang, upper facade, floor and parapet heights, lower key, top socket.
 STOREYS = {
@@ -41,21 +41,27 @@ def shape(name):
         yield block(0, 0, 0, 21, 222, 158)
         for s in (-1, 1):
             for k in (-1, 1):
-                yield block(k * 59, s * 67, 21, 27.9, 64, 9)
+                yield block(k * 62, s * 67, 21, 27.9, 68, 9)
             if s == 1:
                 yield block(0, s * 67, 21, 27.9, 54, 3)
             yield block(0, s * 25, 21, 27, 88, 6)
-            yield block(s * 84, 0, 21, 27.9, 6, 131)
+            yield block(s * 96, 0, 21, 27.9, 6, 131)
         for i in range(7):
             yield block(0, -82 - 5 * i, 0, 21 - 3 * i, 55, 5)
     elif name in ("river", "portico"):
-        yield block(0, 0, 0, 14, 154, 24)
-        yield block(0, 0, 14, 32, 88, 24)
-        for s in (-1, 1):
-            yield block(s * 74, 0, 14, 32, 6, 24)
+        # Open-ended horizontal mortises, z=11..25. The upper cheek extends
+        # to |x|=56 and captures the tongue below it on each cross tie.
+        yield block(0, 0, 0, 11, 142, 24)
+        yield block(0, 0, 11, 25, 88, 24)
+        yield block(0, 0, 25, 32, 112, 24)
     elif name in ("west", "east"):
-        yield block(0, 0, 0, 16, 18, 54)
-        yield block(0, 0, 16, 32, 18, 112)
+        outward = 1 if name == "east" else -1
+        # The two transverse beams alone carry the roof, 4 mm above the gates.
+        yield block(0, 0, 0, 32, 18, 54)
+        yield block(0, 0, 32, 36, 16, 52)
+        for s in (-1, 1):
+            yield block(0, s * 41.5, 14, 20, 23, 29)
+            yield block(outward * 6.5, s * 41.5, 20, 32, 10, 29)
     elif name in STOREYS:
         w, d, a, b, f, h, k, key_depth, u, v = STOREYS[name]
         yield block(0, 0, -6, 0, k, key_depth, 2)
@@ -93,7 +99,7 @@ def model(name):
     elif name in ("west", "east"):
         core = [
             block(-2 if name == "east" else 2, 0, 0, 32, 10, 53),
-            block(-2 if name == "east" else 2, 0, 18, 32, 10, 112),
+            block(0, 0, 14, 20, 22, 112),
         ]
         art.wing(name)
     elif name in STOREYS:
@@ -110,14 +116,17 @@ def setup(label):
     camera = {
         "initial": Camera((0, -0.82, 0.96), (0, -0.04, 0.025), fx=1540, fy=1540),
         "pavilion": Camera((0.50, -1.69, 0.338), (0, -0.13, 0.085), fx=5070, fy=5070),
+        "mortises": Camera((-0.225, -0.445, 0.145), (-0.023, -0.151, 0.039), fx=2030, fy=2030),
         "joinery": Camera((-0.25, -0.54, 0.50), (0, -0.13, 0.029), fx=1860, fy=1860),
         "terraces": Camera((0.135, 0.47, 0.316), (0, -0.135, 0.062), fx=1770, fy=1770),
     }[label]
     scene = Scene(camera=camera)
     for i, (name, x, y, r, X, Y, Z, g) in enumerate([("stone", 0, -130, 0, 0, -130, 0, 380)] + PARTS):
         mesh, parts, layers = model(name)
-        if i <= {"initial": 0, "joinery": 4, "terraces": 7, "pavilion": 8}[label]:
+        if i <= {"initial": 0, "mortises": 4, "joinery": 4, "terraces": 7, "pavilion": 8}[label]:
             x, y, z, r = X, Y, Z, 0
+            if label == "mortises" and name == "west":
+                x -= 15
         else:
             z = -min(h.bounds[0, 2] for h in parts) * 1000 + 0.05
         scene.mesh(
