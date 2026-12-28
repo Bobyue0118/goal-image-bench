@@ -1,0 +1,125 @@
+{
+  "task": "spice_caddy",
+  "version": "0.1.0",
+  "station": "dual_yam",
+  "goals": [
+    "assembled",
+    "detail",
+    "right_end"
+  ],
+  "wrist_protection": {
+    "limit_n": 50.0,
+    "history_ms": 100,
+    "sample_ms": 2,
+    "overload_samples": 10,
+    "settle_ticks": 125,
+    "tolerance_rad": 0.06,
+    "scope": "whole_embodiment",
+    "gripper": "hold_measured"
+  },
+  "task_sha256": "0246850f2aca9bbf21222803027dd7bc629c97749ed9987b9e18199bd3f8dbd3",
+  "simulator_sha256": "733ffa36ef02e2b085b42122416424e3f17e8f3f3bf58aaabc52fba216186d66",
+  "platform_sha256": "5523c27adc55e3f69ff816a40b4d69a5056a49737fe9051a5849344155e34e8b",
+  "protocol": "gib.deployment.v2",
+  "simulator": "newton",
+  "renderer": "IsaacSimRTX",
+  "engines": {
+    "newton": "1.9.0",
+    "usd-core": "26.11",
+    "mujoco-core": "4.1.0",
+    "warp-lang": "1.20.1",
+    "renderer": {
+      "isaacsim": "5.0.0.0",
+      "warp-lang": "1.8.1"
+    }
+  },
+  "time_limit_s": 900,
+  "schema": "gib.submission.v3",
+  "reference": [
+    1.0,
+    1.0
+  ],
+  "partial": {
+    "initial": 0.0,
+    "progress": 0.55,
+    "tick": 7158
+  },
+  "evaluation": {
+    "task": "spice_caddy",
+    "version": "0.1.0",
+    "station": "dual_yam",
+    "goals": [
+      "assembled",
+      "detail",
+      "right_end"
+    ],
+    "wrist_protection": {
+      "limit_n": 50.0,
+      "history_ms": 100,
+      "sample_ms": 2,
+      "overload_samples": 10,
+      "settle_ticks": 125,
+      "tolerance_rad": 0.06,
+      "scope": "whole_embodiment",
+      "gripper": "hold_measured"
+    },
+    "task_sha256": "0246850f2aca9bbf21222803027dd7bc629c97749ed9987b9e18199bd3f8dbd3",
+    "simulator_sha256": "733ffa36ef02e2b085b42122416424e3f17e8f3f3bf58aaabc52fba216186d66",
+    "platform_sha256": "5523c27adc55e3f69ff816a40b4d69a5056a49737fe9051a5849344155e34e8b",
+    "protocol": "gib.deployment.v2",
+    "simulator": "newton",
+    "renderer": "IsaacSimRTX",
+    "engines": {
+      "newton": "1.9.0",
+      "usd-core": "26.11",
+      "mujoco-core": "4.1.0",
+      "warp-lang": "1.20.1",
+      "renderer": {
+        "isaacsim": "5.0.0.0",
+        "warp-lang": "1.8.1"
+      }
+    },
+    "time_limit_s": 900,
+    "valid": true,
+    "custom_provider": false,
+    "model": "gpt-6.3-astra",
+    "agent": "codex",
+    "effort": "high",
+    "label": "Astra-6.3 High x Codex",
+    "fast": false,
+    "service_tier": null,
+    "timing": {
+      "online_ns": 900000000000,
+      "reference_ns": 904618909887,
+      "extra_ns": 4618909887,
+      "script_ns": 5197920369,
+      "script_count": 23
+    },
+    "script_budget_ns": 18000000000,
+    "progress": 0.3,
+    "eligible": true,
+    "schema": "gib.evaluation.v1",
+    "id": "261228-125924-spice_caddy-eval-codex-faa70e892bc2",
+    "git_commit": "d90fc82d22a5f304bd4d44b83f3de74466d6f133",
+    "version_cli": "codex-cli 0.180.0",
+    "sha256": {
+      "entry.json": "60bba6a85d0ca56166f3603c0e7cd181f8f787ff5950b6c9d41ac32ca741ab33",
+      "verification.json": "a8a604c3466541e11ab84cbebefa27b51231fb1c1e2dd17dc98e3b3ef975e21a",
+      "trace/permissions.json": "5fc40729572057a664b6a81338642a6e863d2e633e400e8a8e398dca677231e9",
+      "trace/invocation.json": "138dd12df6a7837202d3c35be723a2596ec190d0f56b1d7bb69023bd62a9ddd8",
+      "trace/decisions.json": "0a04defedc1ece59ed8422dd85ba69d4f54e7f01c502aad8065e643cc36fdd49",
+      "trace/target_costs.json": "6fd7d2a0c86d15590b1d0f27130edcc70861aee8bac3f7a2cefe91d19b66a6cb",
+      "trace/robot_tools.json": "ca7c3f9730c4c131230721408b29768f0f215ad7252eba2a0cb13897f875317b",
+      "trace/interface.json": "7d1668375bbbffb2584c40c0b74b387973be2930c01336728c48911ca3e68369",
+      "script_audit.json": "b0feb22aec6f8224f1a120d62eb3f34b7935c8088bb10b92b21541515e1efdda",
+      "timing.json": "0d1f20f01d8d93ee59f6a5c85d982787a999c44f48e3cc05eedc6350008b46c5",
+      "frames.jsonl": "981d1ee0dfeb9d12c63d59e60b0ae3830c784aa21cf9f6c8934420a812bc8e69",
+      "events.jsonl": "190ecc81acb9a8f6346efb10b87206b0d3b90b39f2b6e3f759313c0908bef3ee",
+      "goals.json": "8be66eedf5a1f838d9b7fa59f1e7febc5e0bfb3c6b943620f1b194f04d110a5f",
+      "score.json": "bcefd03e615795c20f2c115030e3f579975adbb8d324d25d32f84b92ceaa0591",
+      "video/timeline.jsonl": "ce35c5837a53a3fd697ba69ef607e25d49b5ff73e537d828ec1d12080481ff65",
+      "video/scene.mp4": "8de2f26e98c48c6875e75b60017510f65d4f4ea7d75902da8a00408496c2e3af"
+    },
+    "run_key": "cd24e29bc2160e974198c993e1196ae093f8426653a95555a3b753aaaf6e4eff"
+  }
+}
