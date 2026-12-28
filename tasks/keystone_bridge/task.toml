@@ -1,5 +1,6 @@
 [task]
 id = "keystone_bridge"
+name = "Build a wooden arch bridge over a boat"
 version = "2.0.0"
 station = "dual_yam"
 time_limit_s = 900
