@@ -39,6 +39,11 @@ def check(run):
     assert 0 < incomplete["progress"] < 1
     assert incomplete["components"]["centering"] == 1
     assert incomplete["components"]["self_support"] == 0
+    # From the start of the fifth command the key is already bearing on both sides.
+    closed = Frames(row for row in frames if row["step"] >= 5)
+    suffix = score(closed, goals)
+    assert suffix["components"]["centering"] == 0
+    assert suffix["progress"] == 0.85
     exchange(frames, HAUNCHES)
     assert score(frames, goals)["progress"] == 1
     exchange(frames, SEATS)

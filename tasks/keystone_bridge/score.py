@@ -51,6 +51,9 @@ def centering(frame, goal):
     pairs, held = loads(frame)
     if "packet" in held or ("packet", "world") not in pairs:
         return 0.0
+    # A closed arch resting on the boat is no evidence of temporary centering.
+    if all(("keystone", part) in pairs for part in HAUNCHES):
+        return 0.0
     hull = alignment(poses["packet"], goal["packet"])
     if hull == 0:
         return 0.0
