@@ -42,7 +42,7 @@ def covers(b, links):
                 b.shape_flags[i] &= ~nt.ShapeFlags.VISIBLE
         for color, path in parts.items():
             vertices = read_stl(path).reshape(-1, 3) @ station.ARM_PART_ROT.T + station.ARM_PART_POS[link]
-            rgb = station.ARM_WHITE if color == "white" else station.ARM_BLACK
+            rgb = station.ARM_COLORS[color]
             mesh = nt.Mesh(vertices, np.arange(len(vertices)), color=rgb, compute_inertia=False)
             for body in ids:
                 b.add_shape_mesh(body, mesh=mesh, color=rgb, cfg=cfg)

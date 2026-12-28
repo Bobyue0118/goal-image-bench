@@ -1,7 +1,17 @@
-link{2,3}_{black,white}.stl: I2RT's link2 and link3 meshes split into the black and white parts Dream renders,
-from the dreamlabs 1.0.23 wheel (dream_examples/yam_mujoco/assets). MIT, see ../LICENSE.i2rt.
+# I2RT link2/3 visual meshes from dreamlabs 1.0.23 (dream_examples/yam_mujoco/assets).
+# MIT, see ../LICENSE.i2rt. Black meshes unchanged. Upstream white mesh hashes:
+# d396dbecdb6a8010ae88a7afe7daf4ad8cbfd9ebeb3cf72bff0d5e896d56feef  link2_white.stl
+# ab2b315f511dd93808dce3a975794ff0a40291af47cc15f2f38786e6798d1ac3  link3_white.stl
 
+# Goal Image Bench repaired overlapping and inverted triangles on the white panels.
+# In the STL frame, y centers are 0 and -60 mm for link2 and link3 respectively.
+# At offsets -28, -26 and +26 mm (5 um tolerance), rebuild the XZ panels from
+# odd-incidence boundary edges using constrained Delaunay triangulation, facing
+# outwards. Keep the original vertices and holes. Split the recessed lettering
+# floors at -27.5 mm into their own material. These assets are visual only.
 79d17dc9342327a20130926ea484cd49b7058c6d77e3f1f512360e109e16ca7d  link2_black.stl
-d396dbecdb6a8010ae88a7afe7daf4ad8cbfd9ebeb3cf72bff0d5e896d56feef  link2_white.stl
+50c57396eda2736e150915abe15126e5e268a1fdaf81fa4a0f62b753e8aedbcd  link2_engraving.stl
+7b9c9052faf32a70be8df9ca9dd751ee0473695ba9d497e6bbbb4eab5769ac2e  link2_white.stl
 9ec7b8b5cb807a07175bf7ea6f369882ff203dae162976638b2feb40fe119b97  link3_black.stl
-ab2b315f511dd93808dce3a975794ff0a40291af47cc15f2f38786e6798d1ac3  link3_white.stl
+a9faf3125dd13b616a18aea9978714427ceeedd774cc19320fd6189c7a1de16d  link3_engraving.stl
+70eddef99550a96c643dfc96c18ee238b7ea396f487506127fd11e6e2b09a870  link3_white.stl

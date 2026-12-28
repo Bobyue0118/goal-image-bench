@@ -70,13 +70,16 @@ LAMP_POS = from_dream((-0.8, 0.2, 2.7))  # Dream's shadow-casting lamp, high on 
 # Dream renders the arms black with white covers on link2 and link3, whose I2RT meshes it splits into black
 # and white parts (assets/yam/dream/, MIT like the other meshes). The parts are in Dream's link frames, which
 # are ours with the axes permuted and shifted along our y (fitted like the wrist mounts).
-ARM_BLACK = (0.065, 0.07, 0.08)
-ARM_WHITE = (0.94, 0.945, 0.95)
+ARM_COLORS = {
+    "black": (0.065, 0.07, 0.08),
+    "white": (0.94, 0.945, 0.95),
+    "engraving": (0.76, 0.77, 0.78),
+}
 ARM_PARTS_DIR = ASSET_DIR / "dream"
 ARM_PART_ROT = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
 ARM_PART_POS = {"link2": np.array([0.0, -0.033875, 0.0]), "link3": np.array([0.0, -0.034925, 0.0])}
 ARM_PARTS = {
-    link: {color: ARM_PARTS_DIR / f"{link}_{color}.stl" for color in ("black", "white")} for link in ARM_PART_POS
+    link: {color: ARM_PARTS_DIR / f"{link}_{color}.stl" for color in ARM_COLORS} for link in ARM_PART_POS
 }
 
 # -- cameras -----------------------------------------------------------------------------

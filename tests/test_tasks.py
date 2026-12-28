@@ -10,6 +10,8 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from simple_rua.agents import Opening
+from yam_arena import station
+from yam_arena.analysis import read_stl
 
 from gib.cli import parser
 from gib.evaluator.flow import program
@@ -114,6 +116,21 @@ class Packages(unittest.TestCase):
 
 
 class Contract(unittest.TestCase):
+    def test_yam_cover_normals(self):
+        # Inward-facing triangles on these flat panels show up as dark speckles.
+        for link, center in (("link2", 0.0), ("link3", -0.060)):
+            parts = station.ARM_PARTS[link]
+            shell = read_stl(parts["white"])
+            letters = read_stl(parts["engraving"])
+            self.assertTrue(np.allclose(letters[:, :, 1], center - 0.0275, atol=5e-6))
+            for offset in (-0.028, -0.0275, -0.026, 0.026, 0.028):
+                with self.subTest(link=link, offset=offset):
+                    mesh = letters if offset == -0.0275 else shell
+                    panel = mesh[np.all(abs(mesh[:, :, 1] - center - offset) < 5e-6, axis=1)]
+                    self.assertGreater(len(panel), 0)
+                    normals = np.cross(panel[:, 1] - panel[:, 0], panel[:, 2] - panel[:, 0])
+                    self.assertTrue(np.all(normals[:, 1] * offset > 0))
+
     def test_admission(self):
         self.assertTrue(difficulty({"progress": 0.4}))
         self.assertFalse(difficulty({"progress": 0.4000000001}))
