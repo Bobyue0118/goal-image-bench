@@ -212,17 +212,17 @@ def key():
         tool="move_j",
         points=[
             wrist(-116, 57, 211, 82),
-            wrist(-58, 105, 168, 82),
-            wrist(-47, 115, 103, 82),
-            wrist(-47, 115, 61, 82),
-            wrist(-47, 115, 34, 82),
-            wrist(-47, 115, 22, 82),
-            wrist(-47, 115, 22, 82),
-            wrist(-47, 115, 22),
-            wrist(-47, 115, 22),
-            wrist(-47, 115, 69),
-            wrist(-47, 115, 134),
-            wrist(-47, 115, 167),
+            wrist(-72, 130, 154, 82),
+            wrist(-64, 164, 105, 82),
+            wrist(-61, 179, 61, 82),
+            wrist(-61, 179, 34, 82),
+            wrist(-61, 179, 22, 82),
+            wrist(-61, 179, 22, 82),
+            wrist(-61, 179, 22),
+            wrist(-61, 179, 22),
+            wrist(-61, 179, 69),
+            wrist(-62, 157, 120),
+            wrist(-61, 125, 165),
             wrist(-45, 87, 193),
             wrist(-27, 59, 208),
             wrist(-4, 18, 209),
@@ -253,17 +253,17 @@ def traffic():
         tool="move_j",
         points=[
             wrist(116, 57, 211, 65),
-            wrist(58, 105, 168, 65),
-            wrist(47, 115, 103, 65),
-            wrist(47, 115, 61, 65),
-            wrist(47, 115, 34, 65),
-            wrist(47, 115, 29, 65),
-            wrist(47, 115, 29, 65),
-            wrist(47, 115, 29),
-            wrist(47, 115, 29),
-            wrist(47, 115, 69),
-            wrist(47, 115, 134),
-            wrist(47, 115, 167),
+            wrist(54, 111, 168, 65),
+            wrist(40, 110, 103, 65),
+            wrist(40, 110, 61, 65),
+            wrist(40, 110, 34, 65),
+            wrist(40, 110, 29, 65),
+            wrist(40, 110, 29, 65),
+            wrist(40, 110, 29),
+            wrist(40, 110, 29),
+            wrist(40, 110, 69),
+            wrist(40, 110, 134),
+            wrist(40, 110, 167),
             wrist(45, 87, 193),
             wrist(27, 59, 215),
             wrist(4, 18, 225),
@@ -278,7 +278,76 @@ def traffic():
     )
 
 
+def bank(side, source, target, gap, height, lift, offset=0):
+    """Carry a block between two top grasps, clearing its loose neighbours."""
+    x, y, theta = source
+    end, ey, base = target
+    opened = min(92, gap + 28)
+    closed = gap - 8
+
+    def at(t, z, width=closed):
+        yaw = R.from_euler("z", theta * (1 - t), degrees=True)
+        point = np.array([x + (end - x) * t, y + (ey - y) * t, z]) + yaw.apply([offset, 0, 0])
+        return pose(side, point, yaw * down(side), width)
+
+    return [
+        at(0, lift, opened),
+        at(0, height + 62, opened),
+        at(0, height + 42, opened),
+        at(0, height + 27, opened),
+        at(0, height + 14, opened),
+        at(0, height + 5, opened),
+        at(0, height, opened),
+        at(0, height, opened),
+        at(0, height),
+        at(0, height),
+        at(0, height + 26),
+        at(0, (height + lift) / 2),
+        at(0, lift),
+        at(0.25, lift + 18),
+        at(0.50, lift + 20),
+        at(0.75, lift + 18),
+        at(1, lift),
+        at(1, (height + base + lift) / 2),
+        at(1, height + base + 13),
+        at(1, height + base + 2),
+        at(1, height + base + 1),
+        at(1, height + base + 1, opened),
+        at(1, height + base + 19, opened),
+        at(1, lift, opened),
+        HOME + HOME,
+    ]
+
+
+def together(left, right):
+    return [a[:7] + b[7:] for a, b in zip(left, right, strict=True)]
+
+
+def banks():
+    """Set the canal, stand, piers, seats and ramps. The drop points compensate for servo lag."""
+    yield dict(tool="move_j", points=bank(LEFT, (-119, -3, 24), (4, -6, 0), 72, 46, lift=126))
+    yield dict(tool="move_j", points=bank(RIGHT, (109, -9, -26), (-2, 12, 68), 30, 15, lift=131))
+    yield dict(
+        tool="move_j",
+        points=together(
+            bank(LEFT, (-287, -97, -18), (-137, 8, 0), 64, 47, lift=126),
+            bank(RIGHT, (292, 15, -39), (137, 8, 0), 64, 47, lift=126),
+        ),
+    )
+    # At the inner seats, approach with one arm at a time to keep the wrists clear.
+    yield dict(tool="move_j", points=bank(LEFT, (-350, 31, 24), (-81, 3, 68), 60, 19, lift=134))
+    yield dict(tool="move_j", points=bank(RIGHT, (222, 142, 17), (81, 3, 68), 60, 19, lift=134))
+    yield dict(
+        tool="move_j",
+        points=together(
+            bank(LEFT, (-255, 104, 42), (-155, 4, 68), 60, 54, lift=158, offset=17),
+            bank(RIGHT, (272, -115, -29), (155, 4, 68), 60, 54, lift=158, offset=-17),
+        ),
+    )
+
+
 def actions():
+    yield from banks()
     yield from launch()
     yield from seats()
     yield from arch()

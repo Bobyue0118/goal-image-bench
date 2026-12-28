@@ -109,28 +109,24 @@ def texture(meshes, paints):
     return result.apply_scale(0.001)
 
 
-def body(s, name, parts, xyz=(0, 0, 0), angle=0, mass=None, friction=0.54, *, roll=0, yaw=0):
+def body(s, name, parts, xyz, angle=0, *, mass, friction=0.54, roll=0, yaw=0):
     from scipy.spatial.transform import Rotation
 
     cuts = [round_over(m, r) for m, c, r in parts]
     paints = [c for m, c, r in parts]
-    # The stationary plinth can use individual finishes.
-    solid = texture(cuts, paints) if mass else texture(cuts[:1], paints[:1])
+    solid = texture(cuts, paints)
     s.mesh(
         name,
         solid,
         xyz=np.asarray(xyz) * 0.001,
-        mass=mass or 1,
-        fixed=mass is None,
+        mass=mass,
+        fixed=False,
         xyzw=Rotation.from_euler("ZYX", [yaw, angle, roll], degrees=True).as_quat(),
         color=(1, 1, 1),
-        roughness=0.38 if mass else 0.45,
+        roughness=0.38,
         hulls=[m.apply_scale(0.001) for m, c, r in parts],
         friction=friction,
     )
-    if mass is None:
-        for cut, paint in zip(cuts[1:], paints[1:]):
-            s.visual(name, texture([cut], [paint]), roughness=0.44)
 
 
 def inlay(s, name, meshes, color, metal=0.0):

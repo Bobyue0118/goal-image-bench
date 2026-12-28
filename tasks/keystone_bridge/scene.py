@@ -22,61 +22,85 @@ def disc(x, y, z, r, depth=0.35):
     return prism(circle(x, z, r), depth, y)
 
 
-def foundation(s):
-    bed = [
-        (rect(0, 0, 5, 436, 94, 10), WALNUT, 3),
-        (rect(0, 0, 12, 428, 88, 4), OAK, 1.6),
-        (rect(0, -8, 41, 122, 98, 54), "41828a", 3),
-        (rect(0, 9, 78, 60, 30, 20), CEDAR, 1.9),
-    ]
-    pins = []
-    collars = []
-    lines = []
-    for d in (-1, 1):
-
-        def panel(profile, depth, y=0):
-            return prism([(d * x, z) for x, z in profile], depth, y)
-
-        bed.extend(
-            [
-                (rect(d * 136, 0, 38, 150, 84, 48), WALNUT, 2.5),
-                (rect(d * 136, 0, 65, 150, 84, 6), OAK, 1.5),
-                (rect(d * 80.5, 0, 83, 39, 64, 30), JADE, 1.3),
-                (panel([(100, 68), (185, 68), (100, 145)], 64), JADE, 1.35),
-                (
-                    panel([(100, 145), (100, 165), (110, 165), (208, 74), (208, 68), (185, 68)], 64),
-                    BEECH,
-                    1.6,
-                ),
-            ]
-        )
-        for sy in (-1, 1):
-            lines.append(panel([(114, 153), (203, 70.5), (201, 70), (114, 150.5)], 0.25, sy * 32))
-            for x in (74, 197):
-                collars.append(disc(x * d, sy * 42, 38, 6.2))
-                pins.append(disc(x * d, sy * 42.3, 38, 4.4, 0.55))
-            for x, z in ((81, 82), (114, 99), (149, 83)):
-                pins.append(disc(x * d, sy * 32, z, 3.5))
-    body(s, "bridge", bed)
-    rails = []
-    for sign in (-1, 1):
-        for y in (-18, 18):
-            rails.append(
-                prism(
-                    [(x * sign, z) for x, z in ((111, 164), (206, 75.8), (206, 76.2), (111, 164.4))], 1.3, y
-                )
-            )
-    inlay(s, "bridge", rails, CEDAR)
-    inlay(s, "bridge", collars, INK)
-    inlay(s, "bridge", pins, BRASS, 0.35)
-    inlay(s, "bridge", lines, CEDAR)
+def foundation(s, start):
+    """Each block is free. The ramps are single cuts with the road stripes inlaid."""
+    body(
+        s,
+        "canal",
+        [(rect(0, 0, 0, 110, 72, 68), "41828a", 2.4)],
+        (-119, -3, 34) if start else (0, -12, 34),
+        mass=0.185,
+        friction=0.78,
+        yaw=24 if start else 0,
+    )
     waves = []
-    for row, width in enumerate([32, 48, 32]):
+    for row, width in enumerate([32, 46, 32]):
         for x in range(-width, width, 2):
-            a = 39 + 8 * (row - 1) + 1.5 * np.sin(x * np.pi / 8)
-            b = 39 + 8 * (row - 1) + 1.5 * np.sin((x + 2) * np.pi / 8)
-            waves.append(prism([(x, a - 1), (x + 2, b - 1), (x + 2, b + 0.15), (x, a + 0.15)], 0.22, -57))
-    inlay(s, "bridge", waves, "75b4ad")
+            a = 8 * (row - 1) + 1.5 * np.sin(x * np.pi / 8)
+            b = 8 * (row - 1) + 1.5 * np.sin((x + 2) * np.pi / 8)
+            waves.append(prism([(x, a - 1), (x + 2, b - 1), (x + 2, b + 0.15), (x, a + 0.15)], 0.22, -36))
+    inlay(s, "canal", waves, "88c4c3")
+    body(
+        s,
+        "trestle",
+        [(rect(0, 0, 0, 60, 30, 20), CEDAR, 1.9)],
+        (109, -9, 10) if start else (0, 9, 78),
+        mass=0.025,
+        friction=0.75,
+        yaw=-26 if start else 0,
+    )
+    for side, sign, bank, pad, run in [
+        ("west", -1, (-287, -97, -18), (-350, 31, 24), (-255, 104, 42)),
+        ("east", 1, (292, 15, -39), (222, 142, 17), (272, -115, -29)),
+    ]:
+        pier = side + "_pier"
+        body(
+            s,
+            pier,
+            [(rect(0, 0, 0, 152, 64, 68), WALNUT, 1.55)],
+            (*bank[:2], 34) if start else (sign * 137, 0, 34),
+            mass=0.24,
+            friction=0.76,
+            yaw=bank[2] if start else 0,
+        )
+        inlay(s, pier, [rect(0, y, z, 148, 0.25, 3.0) for y in (-32, 32) for z in (-26, 26)], OAK)
+        inlay(s, pier, [disc(x, y, 0, 6.2) for x in (-62, 62) for y in (-32, 32)], INK)
+        inlay(s, pier, [disc(x, y, 0, 4.4) for x in (-62, 62) for y in (-32.23, 32.23)], BRASS, 0.35)
+        seat = side + "_seat"
+        body(
+            s,
+            seat,
+            [(rect(0, 0, 0, 37, 60, 30), JADE, 1.35)],
+            (*pad[:2], 15) if start else (sign * 81, 0, 83),
+            mass=0.042,
+            friction=0.76,
+            yaw=pad[2] if start else 0,
+        )
+        inlay(s, seat, [disc(0, y, 0, 3.5) for y in (-30, 30)], BRASS, 0.35)
+
+        def cut(points, depth, y=0):
+            return prism([((x - 155) * sign, z - 116.5) for x, z in points], depth, y)
+
+        ramp = side + "_ramp"
+        wedge = cut([(101, 68), (101, 165), (111, 165), (209, 74), (209, 68)], 60)
+        body(
+            s,
+            ramp,
+            [(wedge, BEECH, 1.6)],
+            (*run[:2], 48.5) if start else (155 * sign, 0, 116.5),
+            mass=0.135,
+            friction=0.77,
+            yaw=run[2] if start else 0,
+        )
+        rails = [cut([(112, 163.85), (206, 76.6), (206, 77.0), (112, 164.3)], 1.3, y) for y in (-18, 18)]
+        inlay(s, ramp, rails, CEDAR)
+        inlay(s, ramp, [cut([(105, 72), (105, 144), (183, 72)], 0.22, y) for y in (-30, 30)], JADE)
+        pins = [
+            disc((x - 155) * sign, y, z - 116.5, 3.5)
+            for x, z in ((117, 100), (150, 82))
+            for y in (-30.2, 30.2)
+        ]
+        inlay(s, ramp, pins, BRASS, 0.35)
 
 
 def ferry(s, start, stage):
@@ -87,7 +111,16 @@ def ferry(s, start, stage):
         (rect(0, -36, 11, 32, 32, 18), LAGOON, 2.1),
     ]
     pos = (0, -146, 20) if start else ((0, 0, 100) if stage else (0, -31, 101))
-    body(s, "packet", ship, pos, 0 if start or stage else 180, 0.058, 0.32, roll=-90 if start else 0)
+    body(
+        s,
+        "packet",
+        ship,
+        pos,
+        0 if start or stage else 180,
+        mass=0.058,
+        friction=0.32,
+        roll=-90 if start else 0,
+    )
     stripe = [rect(0, 20, 4, 96, 0.35, 1.45)]
     windows = []
     frames = []
@@ -127,7 +160,7 @@ def masonry(s, start, stage):
             pos = (sign * home[0], home[1], z0) if start else (sign * (cx - dx), 0, cz - dx * 1.4)
             name = prefix + "_" + tag
             yaw = sign * (38 if tag == "springer" else -35) if start else 0
-            body(s, name, [(m, paint, 1.15)], pos, a, m.volume * 5.3e-7, yaw=yaw)
+            body(s, name, [(m, paint, 1.15)], pos, a, mass=m.volume * 5.3e-7, yaw=yaw)
             line = (
                 [(64, 102), (45, 126), (46, 127.4), (66, 102)]
                 if tag == "springer"
@@ -139,7 +172,7 @@ def masonry(s, start, stage):
             band.extend(rect(sign * ((a + b) / 2 - cx), y, 165 - cz, b - a, 1.3, 0.25) for y in (-18, 18))
             inlay(s, name, band, tone)
     key = prism([(-14, -15), (14, -15), (26, 15), (-26, 15)], 54)
-    body(s, "keystone", [(key, CARMINE, 1.15)], (-44, 115, 15) if start or stage else (0, 0, 150), mass=0.036)
+    body(s, "keystone", [(key, CARMINE, 1.15)], (-58, 179, 15) if start or stage else (0, 0, 150), mass=0.036)
     inlay(s, "keystone", [disc(0, y, 0, 9.25) for y in (-27, 27)], BRASS, 0.35)
     inlay(s, "keystone", [disc(0, y, 0, 8.3) for y in (-27.22, 27.22)], INK)
     inlay(s, "keystone", [rect(0, y, 15, 50, 1.3, 0.25) for y in (-18, 18)], OAK)
@@ -179,7 +212,7 @@ def coupe(s, parked):
             glass.append(round_over(prism(window, 0.35, d * 15), 0.15))
         trim.append(rect(0, d * 15, 22, 61, 0.45, 1.4))
         hubs.append(rect(-6, d * 15, 25, 7, 0.48, 1.25))
-    body(s, "coupe", car, (44, 115, 0) if parked else (0, 0, 165), mass=0.039)
+    body(s, "coupe", car, (37, 110, 0) if parked else (0, 0, 165), mass=0.039)
     inlay(s, "coupe", glass, INK)
     inlay(s, "coupe", trim, IVORY)
     inlay(s, "coupe", hubs, BRASS, 0.35)
@@ -196,7 +229,7 @@ def setup(label: str) -> Scene:
     s = Scene(camera=cameras[label])
     stage = label == "centering"
     start = label == "initial"
-    foundation(s)
+    foundation(s, start)
     ferry(s, start, stage)
     masonry(s, start, stage)
     coupe(s, start or stage)
