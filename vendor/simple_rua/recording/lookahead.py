@@ -1,0 +1,123 @@
+"""Tentative simulation while the owner thread waits for the next tool call."""
+from dataclasses import dataclass
+import time
+
+from .target import NS, ceil_div
+
+
+@dataclass
+class Exposure:
+    row: dict
+    mono_ns: int
+    wall_ns: int
+    target_ns: int
+    rgb: object = None
+    packet: object = None
+
+
+class Lookahead:
+    """H paces private computation only. The decision source still owns T."""
+    RATE = 95
+    WINDOW_NS = 8 * NS
+    VIDEO_BYTES = 32 << 20
+
+    def __init__(self, driver):
+        self.driver = driver
+        self.start = time.monotonic_ns()
+        self.origin = self.now = driver.now
+        self.tick = driver.physics.tick
+        self.limit = min(driver.clock.limit, self.origin + self.WINDOW_NS)
+        self.initial = None
+        self.steps = driver.steps.copy()
+        self.frames = []
+        self.counted = self.size = 0
+        self.rendering = None
+
+    def _stage(self, frame):
+        d = self.driver
+        d.render(frame)
+        frame.packet = d.recorder.stage(frame.rgb, frame.target_ns, frame.row["host"])
+
+    def _drain(self):
+        if self.rendering is not None:
+            self.rendering.result()
+            self.rendering = None
+
+    def _next(self):
+        d = self.driver
+        return (d.physics.tick + 1) * d.period, d.camera.exposure(d.frame + len(self.frames))
+
+    def delay(self):
+        """Time to the next eligible tick or exposure. Yield to a queued request first."""
+        if self.rendering is not None and self.rendering.done():
+            self._drain()
+        while self.counted < len(self.frames) - int(self.rendering is not None):
+            packet = self.frames[self.counted].packet
+            if not packet.done():
+                break
+            self.size += packet.result().size
+            self.counted += 1
+        tick, shot = self._next()
+        next_ns = min(tick, shot)
+        if next_ns > self.limit or self.size >= self.VIDEO_BYTES:
+            return None
+        if shot <= tick and (self.rendering is not None or len(self.frames) - self.counted >= 2):
+            # At most one render and two unfinished images. Keep servicing the socket.
+            return .001
+        due = self.start + ceil_div((next_ns - self.origin) * 100, self.RATE)
+        return max(0, due - time.monotonic_ns()) / NS
+
+    def advance(self):
+        d = self.driver
+        if self.initial is None:
+            self.initial = d.physics.snapshot()["endpoint"]
+        tick, shot = self._next()
+        self.now = min(tick, shot)
+        if tick == self.now:
+            d.advance_tick(self.steps)
+        if shot == self.now:
+            self._drain()
+            frame = d.snapshot(shot, self.steps)
+            self.steps = []
+            self.frames.append(frame)
+            self.rendering = d.renderer.submit(self._stage, frame)
+            # Keep original pixels for camera delivery, not the entire RGB stream.
+            if len(self.frames) > d.recent.maxlen:
+                self.frames[-d.recent.maxlen - 1].rgb = None
+
+    def resolve(self, end):
+        """Commit a prefix once. Only the gap after the last good snapshot needs replay."""
+        d = self.driver
+        if self.initial is None:
+            return
+        self._drain()
+        keep = len(self.frames)
+        while keep and self.frames[keep - 1].target_ns > end:
+            keep -= 1
+        discarded = len(self.frames) - keep
+        if discarded:
+            # No speculative packets have been muxed. Sever prediction across the cut.
+            d.recorder.restart_encoder()
+            del self.frames[keep:]
+        rollback = self.now > end
+        if rollback:
+            checkpoint = self.frames[-1].row["endpoint"] if keep else self.initial
+            d.physics.rewind(checkpoint)
+            if keep:
+                d.steps = []
+        else:
+            d.steps = self.steps
+        d.commit_ticks(d.physics.tick - self.tick)
+        for i, frame in enumerate(self.frames):
+            d.now = frame.target_ns
+            if frame.rgb is None and i >= keep - d.recent.maxlen:
+                # A deep rollback evicted this observation. Never send a lossy video decode.
+                frame.rgb = d.env.render_sample(frame.row)
+            d.recorder.append(d.evaluate(frame), d.bridge.publish, staged=frame.packet)
+        self.frames.clear()
+        self.initial = None
+        if not rollback:
+            d.now = self.now
+        d.bridge.log("lookahead.commit", source="environment", tick=d.physics.tick,
+                     data=dict(start_ns=self.origin, ahead_ns=self.now, target_ns=end,
+                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback))

@@ -1,0 +1,27 @@
+name: Task package
+on:
+  pull_request:
+    paths: ['tasks/**']
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check files with the base revision of the validator
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          git checkout --detach "$BASE"
+          git restore --source="$HEAD" --worktree -- tasks
+          python -I -m pip install 'Pillow==13.0.0'
+          python -IB scripts/check-pr.py "$BASE" "$HEAD"

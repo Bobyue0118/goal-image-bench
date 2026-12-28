@@ -1,0 +1,174 @@
+{
+  "robot": {
+    "robot": "Panda",
+    "description": "Metres from table centre, x right, y away, z up. Joint angles in radians. width is the measured total finger gap. Allow clearance for fingers and palm. Yaw is CCW about +z in degrees [-180,180]. At zero, quat_wxyz=[0,1,0,0], jaws open along y. yaw_deg is provided when move_xyzyaw can start (within 10\u00b0 of top-down). Specify every waypoint. No automatic lift or obstacle avoidance. Check grasps visually. Arm motion stalls at 50 N wrist load and retraces the last 0.1 s once.",
+    "joint_limits": [
+      [
+        -2.8973,
+        2.8973
+      ],
+      [
+        -1.7628,
+        1.7628
+      ],
+      [
+        -2.8973,
+        2.8973
+      ],
+      [
+        -3.0718,
+        -0.0698
+      ],
+      [
+        -2.8973,
+        2.8973
+      ],
+      [
+        -0.0175,
+        3.7525001
+      ],
+      [
+        -2.8973,
+        2.8973
+      ]
+    ],
+    "gripper": {
+      "type": "linear140",
+      "width_limits": [
+        0,
+        0.14
+      ],
+      "finger_thickness": 0.01,
+      "palm_width": 0.178,
+      "tcp": {
+        "definition": "xyz tracks the TCP fixed to the hand. With symmetric opening along local \u00b1y, it is midway between the centers of the two inner pad faces.",
+        "pad_face_size_m": [
+          0.018,
+          0.018
+        ],
+        "top_down": "With local +z straight down, fingertip clearance is TCP z minus table_touch_z_m. This geometric reference is below the minimum Cartesian target z.",
+        "table_touch_z_m": 0.009,
+        "clearance_at_min_z_m": 0.003
+      }
+    },
+    "workspace": {
+      "x": [
+        -0.6,
+        0.6
+      ],
+      "y": [
+        -0.35,
+        0.35
+      ],
+      "z": [
+        0.012,
+        0.55
+      ]
+    },
+    "table": {
+      "center_m": [
+        0,
+        0,
+        0
+      ],
+      "size_xy_m": [
+        1.2,
+        0.7
+      ]
+    },
+    "arm_base": {
+      "xyz_m": [
+        -0.04,
+        0.49,
+        0.0
+      ],
+      "quat_wxyz": [
+        0.7071069,
+        0.0,
+        0.0,
+        -0.7071068
+      ]
+    },
+    "camera": {
+      "image_size_px": [
+        960,
+        720
+      ],
+      "convention": "External pinhole for this view, no distortion. Camera axes right, down, forward. u right, v down. Original pixel [row, col] has center (col+0.5, row+0.5). C is the camera center in table coordinates. R maps camera vectors to table axes.",
+      "K": [
+        [
+          1123.849731,
+          0.0,
+          480.0
+        ],
+        [
+          0.0,
+          1123.849731,
+          360.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "C": [
+        0.0,
+        -1.36,
+        1.9
+      ],
+      "R": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          -0.7314475,
+          0.6818978
+        ],
+        [
+          0.0,
+          -0.6818978,
+          -0.7314475
+        ]
+      ]
+    },
+    "python": {
+      "runtime": "Use python3 via run. NumPy, SciPy and Pillow are installed.",
+      "imports": "from camera import project_xyz, pixel_to_xy",
+      "project_xyz": "project_xyz(x, y, z) takes table coordinates in metres and returns (u, v) in original pixels.",
+      "pixel_to_xy": "pixel_to_xy(u, v, z) returns (x, y) in metres on the horizontal plane at your supplied table z."
+    }
+  },
+  "joint_names": [
+    "panda_joint1",
+    "panda_joint2",
+    "panda_joint3",
+    "panda_joint4",
+    "panda_joint5",
+    "panda_joint6",
+    "panda_joint7",
+    "panda_finger_joint1",
+    "panda_finger_joint2"
+  ],
+  "joint_order": [
+    "joint_1",
+    "joint_2",
+    "joint_3",
+    "joint_4",
+    "joint_5",
+    "joint_6",
+    "joint_7",
+    "joint_11",
+    "joint_12"
+  ],
+  "tip": "link_10",
+  "table": {
+    "length": 1.2,
+    "width": 0.7,
+    "height": 0.74,
+    "thickness": 0.05
+  }
+}

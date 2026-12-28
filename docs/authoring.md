@@ -1,0 +1,43 @@
+# Author API
+
+## Manifest and images
+
+The folder name and `task.id` must match. Identifiers use lower-case ASCII, digits and underscores, start with a letter and contain at most 64 characters. `task.version` is a numeric x.y.z string. Choose `task.station` from `franka` and `dual_yam`. Set a positive whole number of seconds in `task.time_limit_s`. The `images.goals` array holds one or more unique ordered labels. The reserved label `initial` is implicit. A preview of the blank station can have zero goals and no time limit.
+
+Implement `scene.py` with the signature `setup(label: str) -> gib.sdk.Scene`. It is called once per label in manifest order, starting with initial. Construct a fresh scene on each call. Resolve files from the task module's `__file__`. Package all assets locally. Avoid absolute paths, network dependencies, undeclared files and nondeterministic random state.
+
+For each label the verifier compiles the layout, applies the chosen external calibration and renders from robot home. It reads the corresponding `images/<label>.png` and requires equal decoded RGB arrays. Only those PNGs belong in the images directory. The comparison ignores PNG compression and metadata. The image report includes the calibration, pixel digest, changed pixel count and maximum and mean error. The first observation from the actual controller must also equal initial. Exact matching can expose hardware or driver differences. Review differences before regenerating any image.
+
+## Scene data
+
+Use `from gib.sdk import Scene, Camera`. All asset positions are in metres relative to the centre of the tabletop, with x right, y away and z up. Quaternions for scene objects use xyzw. The robot tools have their own documented argument order. Each label uses the same named geometry, collision parts, materials, topology and fixed objects. Layouts can move dynamic bodies and deform flexible assets. Ordinary tasks do not need a physics patch.
+
+| Interface | Data |
+|---|---|
+| `Scene(camera=None, solver_substeps=1)` | Default fixed station view or your external camera. Substeps may be 1, 2 or 4 per drive interval. |
+| `Camera(eye, target, up, fx, fy, cx, cy)` | External pinhole. Supply eye and target. Up defaults to +z. Use a nonparallel up vector for a vertical view. Optional intrinsics in pixels inherit the station values. |
+| `scene.mesh(name, mesh, xyz=..., mass=...)` | A local trimesh.Trimesh, mass in kg, optional xyzw, fixed, friction, linear RGB, roughness, metallic and a list of convex collision meshes in hulls. Default collision uses one convex hull. Pass explicit pieces for concave cavities. |
+| `scene.box(name, size, xyz=..., mass=...)` | Full side lengths and mesh options. Uses a box collider. |
+| `scene.rope(name, nodes, radius=..., node_mass=...)` | Ordered Nx3 nodes, metres, kg per moving node, optional friction, pinned node indices and 0–255 sRGB. |
+| `scene.cloth(name, nodes, triangles, color=...)` | Nx3 nodes, zero-based triangle indices, single or per-triangle 0–255 sRGB. Material inputs include density in kg/m², mu, young, thickness, damping and radius. |
+
+Default flexible assets preserve rest edge lengths across layouts within 2%. Stationary pins stay put. The YAM frame combines a 1280×720 external view and two 640×360 wrist views below it. Franka uses its original 960×720 external observation. Only the external camera is configurable. Calibration is supplied in robot.camera for live observations and robot.goal_cameras for goals in attachment order. The sandbox camera module projects points using the live external view.
+
+## Reference motion
+
+Implement `reference.py` with `actions()` returning an iterable of JSON dictionaries. Each dictionary contains `tool`, its keyword arguments at top level, and an optional nonnegative `delay_s` before dispatch. Each call waits for feedback. The reference ends with one second of simulated settling inside the same deadline. It runs twice from a fresh physical state.
+
+| Station | Public reference motions |
+|---|---|
+| Franka | `move_j(points)` with seven angles, `move_l(points)` with [x,y,z,qw,qx,qy,qz], `move_xyzyaw(points)` with [x,y,z,yaw_degrees], `gripper(width)` with total gap in metres up to 0.14 |
+| Dual YAM | `move_j(points)` with synchronized 14-value waypoints, six angles plus normalized opening for left, then six plus opening for right. Opening ranges from 0 closed to 1 open. |
+
+Use radians for joint angles and a list of waypoints for points. Directly setting physical states, moving objects with external forces and changing robot capabilities invalidate a reference. If a full trajectory has no convenient intermediate state, you may also implement `partial_actions()` with the same interface to demonstrate partial credit.
+
+## Progress
+
+Implement `score.py` with `score(record, goals)` returning a JSON object containing numeric `progress` in [0, 1]. Include a useful breakdown for review. Choose the stages, constraints, symmetries, tolerances and treatment of history yourself. Describe any stability interval or release criterion. Provide tests for misleading partial states or alternative valid results in the PR.
+
+The record is re-iterable. `record.first`, `record.last` and each iterated frame are dictionaries containing tick, seconds, step, moving, state, poses and contacts. Poses map movable object names to [x,y,z,qx,qy,qz,qw] or to material-ordered Nx3 node coordinates. Contacts include body names, contact position xyz, signed distance_m and normal_N. Static geometry can share the world body. Samples come from the 30 Hz exposure stream plus the terminal boundary. A short contact between samples may be missed. The goals dictionary maps labels to the corresponding pose dictionaries.
+
+Scoring runs after the robot session. The verifier checks repeatability, full credit in both runs and at least one real partial outcome strictly between the starting progress and 1. It samples trajectory prefixes on progressively finer grids or uses the explicit partial actions. These numerical checks complement human review of the semantics.

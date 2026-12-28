@@ -1,0 +1,272 @@
+"""Build a Newton model with an articulated Linear140 and the original convex parts."""
+
+import json
+
+import newton as nt
+import numpy as np
+import warp as wp
+from scipy.spatial import ConvexHull
+from scipy.spatial.transform import Rotation
+
+# Joint-side rotor inertia in kg m², following MuJoCo Menagerie's Panda.
+# Pinocchio's link inertias and the two linear fingers do not include this.
+ARMATURE = 0.1
+# Per-finger drive stiffness in N/m. A 12 mm rod at zero commanded
+# opening deflects each finger 6 mm and produces about 6 N per pad.
+FINGER_STIFFNESS = 1000.0
+
+
+def xf(v):
+    return wp.transform(wp.vec3(*v[:3]), wp.quat(*Rotation.from_quat(v[3:]).as_quat()))
+
+
+def matrix(a):
+    return wp.mat33(*np.asarray(a).flatten().tolist())
+
+
+def link5_hulls(data, arrays):
+    """Split the bent Panda forearm into its two joint housings and the bridge."""
+    # A single STL hull closes the recess where the hand folds back. As in
+    # MuJoCo Menagerie, use three hulls. Assign whole visual triangles so
+    # crossing a section boundary never cuts away part of the robot.
+    parts = []
+    for s in data["visual"]:
+        p = s["pose"]
+        v = Rotation.from_quat(p[3:]).apply(arrays[s["vertices"]]) + p[:3]
+        parts.append(v[arrays[s["faces"]]])
+    triangles = np.concatenate(parts)
+    group = np.searchsorted([-0.145, -0.055], triangles[:, :, 2].mean(axis=1))
+    for i in range(3):
+        points = triangles[group == i].reshape(-1, 3)
+        hull = ConvexHull(points)
+        faces = hull.simplices.copy()
+        a, b, c = points[faces].transpose(1, 0, 2)
+        reverse = np.sum(np.cross(b - a, c - a) * hull.equations[:, :3], axis=1) < 0
+        faces[reverse] = faces[reverse, ::-1]
+        vertices, indices = np.unique(faces.ravel(), return_inverse=True)
+        yield nt.Mesh(points[vertices], indices, compute_inertia=False, maxhullvert=len(vertices))
+
+
+def add_shapes(b, i, data, arrays, render, *, split_link5=False):
+    base = xf(data["pose"]) if i == -1 else wp.transform_identity()
+
+    def loc(s):
+        return wp.transform_multiply(base, xf(s["pose"]))
+
+    for s in data["collision"]:
+        cfg = b.ShapeConfig(density=0, mu=s["mu"], restitution=s["restitution"], is_visible=False)
+        if split_link5 and len(data["collision"]) == 1:
+            for hull in link5_hulls(data, arrays):
+                b.add_shape_convex_hull(i, mesh=hull, cfg=cfg)
+        elif "box" in s:
+            x, y, z = s["box"]
+            b.add_shape_box(i, xform=loc(s), hx=x, hy=y, hz=z, cfg=cfg)
+        elif "sphere" in s:
+            b.add_shape_sphere(i, xform=loc(s), radius=s["sphere"], cfg=cfg)
+        elif "cylinder" in s:
+            r, h = s["cylinder"]
+            ry = wp.transform(wp.vec3(), wp.quat(0.0, 0.70710678, 0.0, 0.70710678))
+            b.add_shape_cylinder(i, xform=wp.transform_multiply(loc(s), ry), radius=r, half_height=h, cfg=cfg)
+        else:
+            hull = nt.Mesh(arrays[s["vertices"]], arrays[s["faces"]].flatten(), compute_inertia=False)
+            b.add_shape_convex_hull(i, mesh=hull, xform=loc(s), cfg=cfg)
+    if not render:
+        return
+    cfg = b.ShapeConfig(density=0, has_shape_collision=False, has_particle_collision=False)
+    for s in data["visual"]:
+        uv = texture = None
+        if "texture" in s:
+            uv = arrays[s["uv"]]
+            uv[:, 1] = 1 - uv[:, 1]
+            texture = arrays[s["texture"]]
+        mesh = nt.Mesh(
+            arrays[s["vertices"]],
+            arrays[s["faces"]].flatten(),
+            normals=arrays[s["normals"]],
+            uvs=uv,
+            texture=texture,
+            color=s["color"],
+            roughness=s["roughness"],
+            metallic=s["metallic"],
+            compute_inertia=False,
+        )
+        b.add_shape_mesh(i, xform=loc(s), mesh=mesh, color=tuple(s["color"]), cfg=cfg)
+
+
+class World:
+    def __init__(self, folder, render=True, device="cuda:0", *, ground_color=0.64):
+        self.folder = folder
+        self.meta = json.loads((folder / "scene.json").read_text())
+        bodies = self.meta["bodies"]
+        b = nt.ModelBuilder()
+        nt.solvers.SolverMuJoCo.register_custom_attributes(b)
+        self.add_robot(b, bodies, render)
+        from .cord import split
+
+        rigid = split(self.meta, self.meta["start"])
+        self.slots = list(rigid)
+        self.ids = {}
+        for name, data in bodies.items():
+            if name in self.slots:
+                i = b.add_body(
+                    label=name,
+                    xform=xf(self.meta["start"][name]),
+                    mass=data["mass"],
+                    inertia=matrix(data["inertia"]),
+                    com=wp.vec3(*data["com"]),
+                    lock_inertia=True,
+                )
+                self.ids[name] = i
+            elif name in self.links:
+                i = self.links[name]
+                b.body_mass[i] = data["mass"]
+                b.body_inv_mass[i] = 1 / data["mass"]
+                b.body_com[i] = wp.vec3(*data["com"])
+                b.body_inertia[i] = matrix(data["inertia"])
+                b.body_inv_inertia[i] = matrix(np.linalg.inv(data["inertia"]))
+            else:
+                assert name in ("table", "pedestal") or data.get("fixed"), name
+                i = -1
+            with np.load(folder / (name + ".npz")) as arrays:
+                add_shapes(b, i, data, arrays, render, split_link5=name == "panda_link5")
+        assert list(self.ids) == self.slots
+        if self.meta.get("connect"):
+            from newton.solvers import mujoco
+
+            for row in self.meta["connect"]:
+                mujoco.add_equality_connect(
+                    b,
+                    self.ids[row["a"]],
+                    self.ids[row["b"]],
+                    anchor=row["anchor"],
+                    solref=(0.005, 1.0),
+                    solimp=(0.98, 0.999, 0.001, 0.5, 2.0),
+                )
+        from .cord import add_cords
+
+        self.cords = add_cords(b, self.meta)
+        if self.meta.get("cloth"):
+            from .fabric import add_fabrics
+
+            self.cords.update(add_fabrics(b, self.meta, render))
+        b.add_shape_box(
+            -1, xform=xf([0, 0, -0.02, 0, 0, 0, 1]), hx=10, hy=10, hz=0.02, color=(ground_color,) * 3
+        )
+        if self.cords:
+            # Welded bases and world share one group to reserve a bit for flex contact.
+            bases = ("left/base", "right/base") if self.meta.get("robot") == "yam" else ("panda_link0",)
+            fixed = {-1, *(self.links[name] for name in bases)}
+            for i, body in enumerate(b.shape_body):
+                if body in fixed:
+                    b.shape_collision_group[i] = -1
+        self.model = b.finalize(device=device)
+        self.state = self.model.state()
+        self.place(self.meta["home"], self.meta["start"])
+        actual = self.state.body_q.numpy()
+        for name, i in self.links.items():
+            if name in bodies:
+                assert np.linalg.norm(actual[i, :3] - bodies[name]["pose"][:3]) < 1e-5, (
+                    name,
+                    actual[i],
+                    bodies[name]["pose"],
+                )
+        assert np.allclose(
+            actual[list(self.ids.values()), :3],
+            np.array(list(rigid.values())).reshape(-1, 7)[:, :3],
+            atol=1e-5,
+        )
+
+    def add_robot(self, b, bodies, render):
+        b.add_urdf(
+            str(self.folder / "panda.urdf"),
+            xform=xf(bodies["panda_link0"]["pose"]),
+            floating=False,
+            collapse_fixed_joints=False,
+            # The URDF only declares joints. Collision shapes are added below.
+            enable_self_collisions=False,
+        )
+        self.links = {label.split("/")[-1]: i for i, label in enumerate(b.body_label)}
+        assert len(b.joint_q) == 9
+        b.custom_attributes["mujoco:gravcomp"].values.update(dict.fromkeys(self.links.values(), 1.0))
+        b.joint_q[:] = self.meta["home"]
+        b.joint_target_q[:] = b.joint_q
+        b.joint_armature[:7] = [ARMATURE] * 7
+        b.joint_target_ke[:] = [1500.0] * 7 + [FINGER_STIFFNESS] * 2
+        b.joint_target_kd[:] = [85.0] * 7 + [20.0] * 2
+        b.joint_effort_limit[:] = [87.0] * 4 + [12.0] * 3 + [10.0] * 2
+        b.joint_target_mode[:] = [int(nt.JointTargetMode.POSITION_VELOCITY)] * 9
+
+    def place(self, q, poses):
+        coords = np.concatenate([q, *[poses[s] for s in self.slots]]).astype(np.float32)
+        self.state.joint_q.assign(coords)
+        nt.eval_fk(self.model, self.state.joint_q, self.state.joint_qd, self.state)
+        if self.cords:
+            p = np.concatenate([poses[k] for k in self.cords]).astype("f")
+            self.state.particle_q.assign(p)
+
+    def nodes(self, state):
+        if not self.cords:
+            return {}
+        p = state.particle_q.numpy()
+        return {k: p[sl].tolist() for k, sl in self.cords.items()}
+
+
+class SensorGeometry:
+    """Only the sensor scene needs visible shapes for Newton flex edges."""
+
+    def add_robot(self, b, bodies, render):
+        from .cord import jacket, tube
+
+        super().add_robot(b, bodies, render)
+        self.segments = {}
+        visual = b.ShapeConfig(density=0, has_shape_collision=False, has_particle_collision=False)
+        for name, row in self.meta.get("cord", {}).items():
+            radius = row["radius"]
+            arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(self.meta["start"][name], axis=0), axis=1))]
+            tip = np.arange(1, 5) * np.pi * radius / 8
+            span = arc[-1] + 2 * tip[-1]
+            color = tuple(np.asarray(row["color_srgb"]) / 255.0)
+            texture = jacket(span, radius, [255] * 3, [255] * 3)
+            sides = 14
+            j = np.arange(9 * (sides + 1)).reshape(9, sides + 1)[:, :sides].ravel()
+            triangles = np.column_stack(
+                (j, j + 1, j + sides + 1, j + sides + 1, j + 1, j + sides + 2)
+            ).ravel()
+            self.segments[name] = []
+            for i, length in enumerate(np.diff(arc)):
+                nodes = np.array([[0.0, 0.0, -length / 2], [0.0, 0.0, length / 2]])
+                vertices, normals = tube(nodes, radius, sides)
+                v = np.r_[arc[i] - tip[::-1], arc[i : i + 2], arc[i + 1] + tip] + tip[-1]
+                uv = np.stack(np.meshgrid(np.linspace(0.0, 1.0, sides + 1), v / span), axis=-1)
+                mesh = nt.Mesh(
+                    vertices,
+                    triangles,
+                    normals=normals,
+                    uvs=uv.reshape(-1, 2),
+                    texture=texture,
+                    color=color,
+                    roughness=0.9,
+                    compute_inertia=False,
+                )
+                self.segments[name].append(b.add_shape_mesh(-1, mesh=mesh, cfg=visual, color=color))
+
+    def place(self, q, poses):
+        super().place(q, poses)
+        if not self.segments:
+            return
+        transforms = self.model.shape_transform.numpy()
+        scale = self.model.shape_scale.numpy()
+        for name, ids in self.segments.items():
+            nodes = np.asarray(poses[name], dtype=np.float32).astype(np.float64)
+            edges = np.diff(nodes, axis=0)
+            lengths = np.linalg.norm(edges, axis=1)
+            if not np.all(np.isfinite(lengths) & (lengths > 1.0e-9)):
+                raise ValueError(f"Invalid cord segment in {name}")
+            azimuth = np.arctan2(edges[:, 1], edges[:, 0])
+            tilt = np.arccos(np.clip(edges[:, 2] / lengths, -1.0, 1.0))
+            rot = Rotation.from_euler("ZY", np.column_stack((azimuth, tilt)))
+            transforms[ids] = np.c_[(nodes[:-1] + nodes[1:]) / 2, rot.as_quat()]
+            rest = np.linalg.norm(np.diff(self.meta["start"][name], axis=0), axis=1)
+            scale[ids, 2] = lengths / rest
+        self.model.shape_transform.assign(transforms)
+        self.model.shape_scale.assign(scale)

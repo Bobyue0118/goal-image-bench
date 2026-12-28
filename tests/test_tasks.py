@@ -1,0 +1,156 @@
+import json
+import os
+import runpy
+import tempfile
+import unittest
+from hashlib import sha256
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+from simple_rua.agents import Opening
+
+from gib.cli import parser
+from gib.evaluator.flow import program
+from gib.registry import create, load, write_json
+from gib.registry.branch import RUNTIME, digest, resolve
+from gib.sdk import Camera, Scene
+from gib.validation.scoring import check_reference, difficulty, grade, value
+from gib.validation.views import compare
+
+
+class Packages(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.folder = create(self.root / "blank", "dual_yam")
+        self.toml = self.folder / "task.toml"
+
+    def manifest(self, goals='["front","rear"]'):
+        self.toml.write_text(
+            self.toml.read_text()
+            .replace("# Set time_limit_s before verification.", "time_limit_s = 420")
+            .replace("[]", goals)
+        )
+
+    def test_empty(self):
+        task = load(self.folder)
+        self.assertEqual(task.labels, ("initial",))
+        self.assertFalse(list((self.folder / "images").iterdir()))
+        self.assertEqual(runpy.run_path(str(self.folder / "scene.py"))["setup"]("initial"), Scene())
+        self.assertFalse((self.folder / "score.py").exists())
+        self.assertFalse((self.folder / "reference.py").exists())
+        with self.assertRaises(ValueError):
+            task.check()
+        with self.assertRaises(FileExistsError):
+            create(self.folder, "franka")
+
+    def test_images_required_and_static(self):
+        self.manifest()
+        t = load(self.folder)
+        self.assertEqual(t.budget_ns, 8_400_000_000)
+        for file in ("scene.py", "score.py", "reference.py"):
+            (self.folder / file).write_text('raise RuntimeError("must never execute")')
+        for k in t.labels:
+            with self.assertRaises(ValueError):
+                t.check()
+            Image.new("RGB", (12, 10)).save(t.picture(k))
+        original = t.check()
+        (self.folder / "submission.json").write_text("{}")
+        self.assertEqual(t.check(), original)
+        Image.new("RGB", (12, 10), "red").save(t.picture("rear"))
+        self.assertNotEqual(t.check(), original)
+        (self.folder / "alias").symlink_to(self.toml)
+        with self.assertRaises(ValueError):
+            t.check()
+
+    def test_labels(self):
+        raw = self.toml.read_text()
+        for g in ('["initial"]', '["a","a"]', '["../x"]', '[""]'):
+            self.toml.write_text(raw.replace("[]", g))
+            with self.assertRaises(ValueError):
+                load(self.folder)
+        self.toml.write_text(raw + "\n[wrist]\nfx=400\n")
+        with self.assertRaises(ValueError):
+            load(self.folder)
+
+    def test_branch(self):
+        self.enterContext(patch.dict(os.environ))
+        folder = self.folder / "sim"
+        folder.mkdir()
+        raw = self.toml.read_text()
+        for name in ("controller.py", "cord.py"):
+            sub = self.root / name
+            sub.mkdir()
+            first = (RUNTIME / name).read_text().splitlines()[0]
+            delta = (
+                f"--- a/src/gib/runtime/{name}\n+++ b/src/gib/runtime/{name}\n"
+                f"@@ -1,2 +1,2 @@\n-{first}\n+# custom\n {(RUNTIME / name).read_text().splitlines()[1]}\n"
+            ).encode()
+            (folder / "changes.patch").write_bytes(delta)
+            base = digest()
+            self.toml.write_text(
+                raw + f'\n[simulator]\nbase_sha256="{base}"\npatch_sha256="{sha256(delta).hexdigest()}"\n'
+            )
+            if name == "controller.py":
+                with self.assertRaises(ValueError):
+                    resolve(load(self.folder), sub)
+            else:
+                self.assertEqual(resolve(load(self.folder), sub), sha256(delta).hexdigest())
+                self.assertTrue((sub / "branch" / name).read_text().startswith("# custom"))
+                self.assertEqual(digest(), base)
+        (folder / "changes.patch").write_bytes(b"")
+        with self.assertRaises(ValueError):
+            load(self.folder)
+
+    def test_progress(self):
+        folder = self.folder
+        write_json(folder / "goals.json", {})
+        (folder / "frames.jsonl").write_text("".join(json.dumps({"tick": n}) + "\n" for n in range(9)))
+        (folder / "check_progress").write_text("prefix")
+        self.assertEqual(grade(lambda r, g: dict(progress=r.last["tick"] / 8), folder), dict(progress=1.0))
+        with self.assertRaises(ValueError):
+            grade(lambda r, g: dict(progress=int(r.last["tick"] == 8)), folder)
+
+
+class Contract(unittest.TestCase):
+    def test_admission(self):
+        self.assertTrue(difficulty({"progress": 0.4}))
+        self.assertFalse(difficulty({"progress": 0.4000000001}))
+        for x in (True, "0", None, -1, float("nan"), float("inf"), 1.1):
+            with self.assertRaises(ValueError):
+                value({"progress": x})
+        with self.assertRaises(ValueError):
+            check_reference([{"progress": 1.0}, {"progress": 0.999}])
+
+    def test_camera(self):
+        with self.assertRaises(TypeError):
+            Scene(wrist=Camera([0, 0, 0], [1, 0, 0]))
+        external = Camera((0, -1, 0.5), (0, 0, 0.5), fx=300, fy=310)
+        c = external.calibration(dict(K=np.eye(3)))
+        self.assertEqual(c["K"][0][0], 300)
+        self.assertAlmostEqual(np.linalg.det(c["R"]), 1.0)
+        with self.assertRaises(ValueError):
+            Camera((0, 0, 0), (0, 0, 1)).calibration(c)
+        a = np.zeros((3, 4, 3), dtype=np.uint8)
+        b = a.copy()
+        b[1, 2, 0] = 1
+        self.assertTrue(compare(a, a)["match"])
+        self.assertFalse(compare(a, b)["match"])
+        self.assertFalse(compare(a, b[:2])["match"])
+
+    def test_cli(self):
+        self.assertFalse(parser().parse_args(["eval", "x"]).fast)
+        self.assertTrue(parser().parse_args(["eval", "x", "--fast"]).fast)
+        self.assertEqual(
+            Opening("", {}, (), {"image_path": "start"}, "g1", other_goals=("g2", "g3")).images,
+            ("g1", "g2", "g3", "start"),
+        )
+
+    def test_action_filter(self):
+        for tool in ("run", "write_state", "gripper"):
+            with self.assertRaises(ValueError):
+                program([dict(tool=tool)], "dual_yam")
+        self.assertEqual(
+            program([dict(tool="gripper", width=0.03, delay_s=0.012)], "franka")[0]["duration_ns"], 12000000
+        )
