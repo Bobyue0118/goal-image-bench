@@ -119,16 +119,15 @@ def model(name):
 
 
 def setup(label):
-    camera = {
-        "initial": Camera((0, -0.82, 0.96), (0, -0.04, 0.025), fx=1540, fy=1540),
+    goal_cameras = {
         "pavilion": Camera((0.50, -1.69, 0.338), (0, -0.13, 0.085), fx=5070, fy=5070),
         "mortises": Camera((-0.225, -0.445, 0.145), (-0.023, -0.151, 0.039), fx=2030, fy=2030),
         "joinery": Camera((-0.25, -0.54, 0.50), (0, -0.13, 0.029), fx=1860, fy=1860),
         "keyways": Camera((0, -0.123, 0.285), (0, 0.032, 0.033), fx=895, fy=895),
         "underside": Camera((0.032, -0.245, 0.126), (0, 0.036, 0.036), fx=1270, fy=1270),
         "terraces": Camera((0.135, 0.47, 0.316), (0, -0.135, 0.062), fx=1770, fy=1770),
-    }[label]
-    scene = Scene(camera=camera)
+    }
+    scene = Scene(camera=None) if label == "initial" else Scene(camera=goal_cameras[label])
     installed = {
         "initial": 0,
         "mortises": 4,

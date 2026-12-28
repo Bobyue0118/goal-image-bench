@@ -72,6 +72,20 @@ def engaged(poses, lower, upper, seat):
     return True
 
 
+def bearing(poses, lower, upper, points, target):
+    """Find a loaded contact on both mating planes, even on a tilted roof."""
+    if not points:
+        return False
+
+    def height(name):
+        pose = poses[name]
+        up = Rotation.from_quat(pose[3:]).as_matrix()[:, 2]
+        return np.subtract(points, pose[:3]) @ up
+
+    seat = target[upper][2] - target[lower][2]
+    return np.any((abs(height(lower) - seat) <= 0.001) & (abs(height(upper)) <= 0.001))
+
+
 def score(record, goals):
     final = record.last
     frames = [f for f in record if f["seconds"] >= final["seconds"] - 0.4]
@@ -79,22 +93,25 @@ def score(record, goals):
     settled = {name: final["seconds"] >= 0.4 for name in POINTS}
     aligned = {name: True for name in POINTS}
     bearings = set(TIES)
+    locked = set(KEYS)
     for f in frames:
-        touching = {n: set() for n in POINTS}
+        touching = {n: {} for n in POINTS}
         for c in f["contacts"]:
             if c["normal_N"] > 0.005:
                 a, b = c["bodies"]
                 if a in touching:
-                    touching[a].add(b)
+                    touching[a].setdefault(b, []).append(c["xyz"])
                 if b in touching:
-                    touching[b].add(a)
-        bearings.intersection_update(touching["gallery"])
+                    touching[b].setdefault(a, []).append(c["xyz"])
+        for tie in tuple(bearings):
+            if not bearing(f["poses"], tie, "gallery", touching["gallery"].get(tie), target):
+                bearings.remove(tie)
         for lower, upper in zip(ROOFS, ROOFS[1:]):
             seat = 1000 * (target[upper][2] - target[lower][2])
-            if lower not in touching[upper] or (
-                upper in KEYS and not engaged(f["poses"], lower, upper, seat)
-            ):
+            if not bearing(f["poses"], lower, upper, touching[upper].get(lower), target):
                 settled[upper] = False
+            if upper in KEYS and not engaged(f["poses"], lower, upper, seat):
+                locked.discard(upper)
         for name in POINTS:
             p = f["poses"][name]
             if not within(name, p, target[name]):
@@ -104,7 +121,10 @@ def score(record, goals):
                 np.linalg.norm(np.subtract(p[:3], end[:3])) > 0.0008
                 or abs(np.dot(p[3:], end[3:])) < np.cos(np.deg2rad(0.5))
                 or any(k.startswith(("left_", "right_")) for k in touching[name])
-                or (name not in ROOFS and "world" not in touching[name])
+                or (
+                    name not in ROOFS
+                    and not any(abs(q[2] - target[name][2]) <= 0.001 for q in touching[name].get("world", ()))
+                )
             ):
                 settled[name] = False
     earned = {gate: POINTS[gate] if settled[gate] and aligned[gate] else 0 for gate in GATES}
@@ -124,11 +144,19 @@ def score(record, goals):
             if end not in ends and (gate, side) not in sockets:
                 ends.add(end)
                 sockets.add((gate, side))
-        earned[wing] = POINTS[wing] * len(ends) / 2 if aligned[wing] else 0
+        # Half the points on each end are for the joint itself.
+        earned[wing] = POINTS[wing] * len(ends) / (2 if aligned[wing] else 4)
         if wing in bearings:
             corners += len(ends)
+    # A roof can rest on its receiver without locking. Follow the actual
+    # load path separately so the next key can still earn its own credit.
+    supported = any(settled[tie] for tie in bearings)
     for roof in ROOFS:
-        if not settled[roof]:
+        supported = supported and settled[roof]
+        if not supported or (roof in KEYS and roof not in locked):
             corners = 0
-        earned[roof] = POINTS[roof] * corners / 4 if aligned[roof] else 0
+        joint = POINTS[roof] / 2 if roof in KEYS else 0
+        earned[roof] = joint if supported and roof in locked else 0
+        if aligned[roof]:
+            earned[roof] += (POINTS[roof] - joint) * corners / 4
     return {"progress": sum(earned.values()) / 100, "points": earned}

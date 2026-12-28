@@ -4,6 +4,8 @@ Assemble eight loose timber sections on a stepped stone base. The stair defines 
 
 ## Reading the photographs
 
+The initial photograph and all live observations use the stock dual YAM station cameras. Only the six goal photographs use custom viewpoints.
+
 - **Pavilion** shows the finished model. The four lower mortises and two sliding roof joints are hidden in this view.
 - **Mortises** shows the east cross tie seated. The west tie is 15 mm outside its final position, exposing the tongue and the overhanging cheek of the socket.
 - **Joinery** shows all four corners seated and the two raised cedar beams that carry the first roof.
@@ -26,20 +28,23 @@ The crown closes the final rectangular seat. The model uses gravity, bearing sur
 
 ## Scoring and reproduction
 
-A section must stay released and settled for the last 0.4 seconds. Its pose must be within 4.5 mm horizontally, 2.5 mm vertically and 4° in orientation of the pictured pose, with at most 1.5° tilt. During that interval it must stay within 0.8 mm and 1° of its terminal pose. A contact counts above 0.005 N. The crown accepts rotations of 0° and 180° about the vertical. The order of construction is free.
+A locked joint can hold even when the building leans. The joint earns its own points. Full placement credit also requires the pictured alignment because the stair, inscriptions, open wall and windowed wall fix the orientation of the finished pavilion.
 
-| Sections | Points per section |
-| --- | --- |
-| River wall and portico | 8 |
-| West and east cross ties | 6 per seated end, up to 12 each |
-| Gallery and balcony | 16 |
-| Attic and crown | 14 |
+| Section | Joint points | Placement points |
+| --- | --- | --- |
+| River wall and portico | — | 8 each |
+| West and east cross ties | 3 per captured end | 3 per captured end on an aligned tie |
+| Gallery | — | 16 |
+| Balcony | 8 | 8 |
+| Attic | 7 | 7 |
+| Crown | — | 14 |
 
-A correctly placed tie earns credit at each end captured by a settled gate. Each tongue and socket can count once. The scorer identifies the facing ends in the local frames of the parts. Two samples 12 mm apart on the tongue must reach at least 5 mm under the cheek, with room for the full thickness inside the slot. The shoulder must stay outside the cheek, allowing 0.5 mm for contact compliance.
+Every credited part and its supports must remain released and settled for the last 0.4 seconds, within 0.8 mm and 1° of their terminal poses. A contact must exceed 0.005 N. Alignment requires a position within 4.5 mm horizontally and 2.5 mm vertically of the goal, with rotation error at most 4° and tilt at most 1.5°. The crown accepts rotations of 0° and 180° about the vertical. The order of construction is free.
 
-Each engaged corner contributes a quarter of the available points for every roof it supports. The beam has to touch the gallery, and each further roof has to bear on the roof below. Both flanges of each sliding key must be under their respective cheeks by at least 1 mm across an 8 mm span. The foot must lie between the lip and pocket floor, with 0.5 mm of compliance at the floor. These checks use the measured relative poses throughout the settling interval.
-
-A hand touching a part interrupts the support it provides. A reversed facade loses its own points while other correctly placed sections retain credit through any real joints that remain fitted. For example, a reversed gate can still receive both tongues.
+- **Cross ties.** The tie and the gate must both stand on the stone floor. Each tongue and socket counts once. The scorer locates the facing ends in the parts' local frames, including on a reversed gate. Two samples 12 mm apart on the tongue must reach at least 5 mm under the cheek, with room for the full thickness inside the slot. The shoulder must stay outside the cheek, allowing 0.5 mm for contact compliance.
+- **Sliding keys.** Each foot must lie between the lip and pocket floor, allowing 0.5 mm of compliance at the floor. Both flanges must extend at least 1 mm beneath their respective cheeks across an 8 mm span. Each key earns its joint points independently while seated on a supported receiver. A key left at the wide opening can support the next joint but earns no points itself.
+- **Support.** At least one standing tie must carry the gallery. Each higher roof must bear on the one below. A loaded contact must be within 1 mm of both mating planes, measured in each part's local frame. Floor contacts must be within 1 mm of the stone floor height. These checks apply throughout the settling interval.
+- **Roof placement.** Each captured corner that carries the gallery contributes one quarter of the placement points for each aligned roof above it. Every intervening sliding key, including the roof's own key, must be locked. A reversed facade loses its own alignment credit while still supporting the parts it carries.
 
 The reference uses eight public synchronized dual YAM joint moves. It grasps each wall by the lintel, slides the ties inward 17 mm, and lifts the roofs by their timberwork or ridge. On its way to the stair the portico briefly touches the river wall, which settles again before either tie is installed. The reference lowers each sliding key into its wide opening and translates the part before release.
 
@@ -54,7 +59,7 @@ Additional public-motion trials used the same initial scene.
 | Lower both ties vertically onto seated gates | Both ties stopped more than 17 mm too high. | 0.16 |
 | Position the ties first, then lower the gates | The first gate rested on the shoulders and the next approach displaced the frame. | 0.00 |
 | Stand the two gates alone and attempt to stack all roofs | The gallery ended 4.76 mm too low on the two lintels. | 0.16 |
-| Omit the river wall, then fit both ties and all four roofs | Both front joints engaged. Each roof earned half credit. | 0.50 |
+| Omit the river wall, then fit both ties and all four roofs | Both front joints and both keys engaged. The roofs earned half their placement points. | 0.575 |
 | Turn both gates 180° in transit, then complete the assembly | The four tongues engaged. Only the gates lost credit. | 0.84 |
 | Release the balcony in the wide opening | It rested at the right height, about 22 mm off centre. | 0.56 |
 | Lower the balcony directly at the centre | Its foot rested on the cheeks, about 10 mm high. | 0.56 |
@@ -62,7 +67,7 @@ Additional public-motion trials used the same initial scene.
 | Lower the attic directly at the centre | Its foot also stopped about 10 mm high. The balcony retained credit. | 0.72 |
 | Approach the attic joint from the right | The end stop blocked entry. | 0.72 |
 
-On copies of the completed trace, turning the crown 180° retained 1.00. A quarter turn, loss of crown support, gripper contact or 1 mm of final crown motion each yielded 0.86. Removing contact between the west beam and the gallery left the joints intact and reduced the total to 0.70.
+On copies of the completed trace, turning the crown 180° retained 1.00. A quarter turn, loss of crown support, gripper contact or 1 mm of final crown motion each yielded 0.86. Removing the west beam's contact with the gallery left both keys locked on a supported stack and reduced the total to 0.775. Removing both beam contacts left only the lower frame's 0.40. Moving the gallery-to-balcony contacts 3 mm off the mating surfaces reduced the score to 0.56. Exchanging the two ties and rotating both 180° retained four real joints while losing 12 points for the misplaced open wall and windowed wall. Shifting the balcony, attic and crown together to the balcony's wide opening retained only the attic's seven joint points above the gallery, for 0.63.
 
 Run `gib check tasks/tengwang_pavilion` and `gib verify tasks/tengwang_pavilion` from the repository root.
 
