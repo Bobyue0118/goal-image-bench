@@ -10,7 +10,8 @@ import time
 from contextlib import contextmanager
 from functools import partial
 
-from simple_rua.environment import MOTIONS, MotionResult, bridge_call
+from simple_rua.environment import MotionResult, bridge_call
+from .catalog import batch
 from simple_rua.system import host
 
 from . import sandbox
@@ -36,12 +37,12 @@ class Bridge:
         self.driver = driver
         self.root, self.env, self.log = root, env, log
         self.timing = env.spec.metadata.get("host_timing", 0) >= 2
-        self.allowed = {"observe", "get_robot_spec", "view_image", *env.spec.tools}
+        self.catalog = dict(env.spec.tools)
+        if any(t.motion for t in self.catalog.values()) and callable(getattr(env, "validate_actions", None)):
+            self.catalog["execute"] = batch(self.catalog)
+        self.allowed = {"observe", "get_robot_spec", "view_image", *self.catalog}
         if callable(getattr(driver, "read_clock", None)):
             self.allowed.add("clock")
-        self.run_command = partial(sandbox.run, root)
-        if callable(getattr(env, "validate_actions", None)):
-            self.allowed.add("execute")
         if env.spec.goals:
             self.allowed.add("observe_goal")
         if shell:
@@ -169,16 +170,13 @@ class Bridge:
             return dict(image=goal["image_path"].removeprefix("../"), data=goal)
         if tool == "observe":
             return self.observe(key)
-        if tool in MOTIONS:
-            return self.motions(key, [dict(tool=tool, **args)], meta)
+        if tool in self.catalog:
+            spec = self.catalog[tool]
+            args = spec.validate(args)
+            if spec.motion:
+                return self.motions(key, [dict(tool=tool, **args)], meta)
         if tool == "execute":
             actions = args["actions"]
-            if not actions:
-                raise ValueError("Expected at least one action")
-            for i, action in enumerate(actions, 1):
-                name = action["tool"]
-                if name not in MOTIONS or name not in self.allowed:
-                    raise ValueError(f"Action {i}: unavailable motion {name}")
             meta["validate_start_ns"] = time.monotonic_ns()
             try:
                 self.env.validate_actions(actions)

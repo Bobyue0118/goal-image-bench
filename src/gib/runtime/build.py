@@ -6,20 +6,11 @@ from pathlib import Path
 
 import numpy as np
 
+from gib.embodiments import resolve
 from gib.stations.camera import ASSETS, TABLE_Z
 
 from .cord import check_cords
 from .fabric import material
-from .world import SensorGeometry, World
-from .yam import YamWorld
-
-
-class YamView(SensorGeometry, YamWorld):
-    pass
-
-
-class FrankaView(SensorGeometry, World):
-    pass
 
 
 def surface(arrays, part, prefix=""):
@@ -133,17 +124,13 @@ def asset_id(part):
 def compile_scene(folder, station, scenes):
     folder = Path(folder)
     folder.mkdir()
-    yam = station == "dual_yam"
-    for f in ASSETS.iterdir():
-        if f.name != "scene.json" and (
-            not yam or f.name in ("table.npz", "rig.json") or f.name.startswith("oak_")
-        ):
-            (folder / f.name).symlink_to(f.resolve())
     data = json.loads((ASSETS / "scene.json").read_text())
+    include = resolve(station).assets(data)
+    for f in ASSETS.iterdir():
+        if include(f):
+            (folder / f.name).symlink_to(f.resolve())
     first = scenes["initial"]
-    data.update(robot="yam" if yam else "panda", yam_rack=yam, solver_substeps=first.solver_substeps)
-    if yam:
-        data["bodies"] = {"table": data["bodies"]["table"]}
+    data.update(solver_substeps=first.solver_substeps)
     if type(first.solver_substeps) is not int or first.solver_substeps not in (1, 2, 4):
         raise ValueError("Expected 1, 2 or 4 internal solver substeps")
     assets = {k: asset_id(v) for k, v in first.objects.items()}
@@ -186,5 +173,5 @@ def compile_scene(folder, station, scenes):
 def renderer(folder, station):
     from gib.stations.rtx import Sensors
 
-    cls = YamView if station == "dual_yam" else FrankaView
-    return Sensors(cls(folder, device="cpu", ground_color=0.94))
+    embodiment = resolve(station)
+    return Sensors(embodiment.visual_world(folder), embodiment)

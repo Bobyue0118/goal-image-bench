@@ -14,11 +14,12 @@ from .system import host
 
 if TYPE_CHECKING:
     from numpy import ndarray
+    from .tools.catalog import ToolSpec
 
 bridge_call = ContextVar("bridge_call", default=None)  # Private, never part of tool arguments.
 
 MOTIONS = ("move_j", "move_l", "move_xyzyaw", "gripper")
-KINEMATICS = ("solve_fk", "solve_ik")
+
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class TaskSpec:
     start: "ndarray"                 # RGB uint8 H x W x 3, immutable once published
     fps: int
     goals: tuple[Goal, ...] = ()
-    tools: tuple[str, ...] = (*MOTIONS, "solve_ik")
+    tools: dict[str, "ToolSpec"] = field(default_factory=dict)
     policy: str | None = None        # Optional scripted baseline, module:function
     metadata: dict = field(default_factory=dict)  # Recording only
 
@@ -62,9 +63,6 @@ class TaskSpec:
             raise ValueError("Expected task_id and a positive fps")
         if not (self.instruction or "").strip() and not self.goals:
             raise ValueError("Expected an instruction or a goal image")
-        unknown = set(self.tools) - {*MOTIONS, *KINEMATICS}
-        if unknown:
-            raise ValueError(f"Unsupported robot tools: {sorted(unknown)}")
         if len({g.label for g in self.goals}) != len(self.goals):
             raise ValueError("Duplicate goal label")
         images = (self.start, *(g.image for g in self.goals))

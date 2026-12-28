@@ -176,7 +176,7 @@ class TargetDriver:
         p = self.physics
         if tool == "get_robot_state":
             return p.measure()
-        if tool in ("solve_ik", "solve_fk"):
+        if not self.spec.tools[tool].motion:
             return getattr(p, tool)(**args)
         self.advance("grid", self.now + (-self.now % self.period))
         p.call = bridge_call.get()

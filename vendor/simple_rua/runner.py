@@ -143,6 +143,8 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
         raise ValueError("Harness does not match the requested agent")
     replay = agent == "scripted" and bool(spec.metadata.get("deployment"))
     bridge = Bridge(out, driver or env, log, shell=harness is not None or replay, driver=driver)
+    tool_specs = [v.public(k) for k, v in bridge.catalog.items()]
+    (trace / "robot_tools.json").write_text(json.dumps(tool_specs, allow_nan=False))
     if agent == "scripted":
         policy = policy or spec.policy
         if not policy:

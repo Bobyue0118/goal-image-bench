@@ -168,8 +168,7 @@ def serve(app, client, meta):
                     borderMode=cv2.BORDER_REPLICATE,
                 )
             views.append(image[:, :, :3])
-        external, *hands = views
-        return np.vstack((external, np.hstack(hands))) if hands else external
+        return np.concatenate([v.reshape(-1) for v in views])
 
     client.sendall(b"K")
     with client.makefile("rb") as stream:

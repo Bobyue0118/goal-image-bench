@@ -1,16 +1,15 @@
 """Exercise speculative computation without any simulator or remote model."""
-from contextlib import nullcontext
 import json
+import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 import av
 import numpy as np
-
 from simple_rua.environment import TaskSpec
 from simple_rua.recording.capture import Recorder
 from simple_rua.recording.driver import TargetDriver

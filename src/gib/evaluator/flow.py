@@ -24,11 +24,11 @@ NS = 10**9
 
 
 def program(actions, station):
-    from simple_rua.environment import MOTIONS
+    from gib.embodiments import resolve
 
     if not actions:
         raise ValueError("Expected at least one reference action")
-    allowed = ("move_j",) if station == "dual_yam" else MOTIONS
+    allowed = {k: v for k, v in resolve(station).tools.items() if v.motion}
     groups = []
     for i, action in enumerate(actions, 1):
         args = dict(action)
@@ -36,6 +36,7 @@ def program(actions, station):
         delay = args.pop("delay_s", 0.0)
         if tool not in allowed or not math.isfinite(delay) or delay < 0:
             raise ValueError(f"Invalid reference action {i} for {station}")
+        args = allowed[tool].validate(args)
         dt = round(delay * NS)
         call = dict(id=i, at_ns=dt, tool=tool, arguments=args)
         groups.append(dict(request=f"motion-{i}", duration_ns=dt, calls=[call]))
@@ -90,7 +91,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
             harness = Codex(run, model, effort, stack=stack)
             entry = dict(entry, version_cli=harness.version(), fast=live.fast)
             evidence = Evaluation(harness, fast=live.fast)
-            lookahead = env.yam and not live.no_lookahead and not t.branch
+            lookahead = env.embodiment.rewindable and not live.no_lookahead and not t.branch
         else:
             agent, policy = "scripted", "gib.agents.replay:replay"
             if any(c.get("tool") == "run" for g in requests for c in g["calls"]):

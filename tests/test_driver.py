@@ -1,18 +1,24 @@
 """Exercise the deployment scheduler at real 250 Hz tick and 30 Hz exposure rates."""
 import asyncio
-from contextlib import nullcontext
 import tempfile
 import threading
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
-
 from simple_rua.environment import MotionResult, TaskSpec
 from simple_rua.recording.driver import TargetDriver
 from simple_rua.recording.target import NS
 from simple_rua.tools.bridge import Bridge
+from simple_rua.tools.catalog import Arguments, ToolSpec
+
+
+class TickMotion(Arguments):
+    ticks: int
+    status: str = "completed"
+
 
 
 class Controller:
@@ -57,6 +63,8 @@ class Deployment(unittest.TestCase):
         self.end = None
         self.stop = stop = threading.Event()
         spec = TaskSpec("test", "task", {}, np.zeros((2, 2, 3), np.uint8), 30,
+                        tools={"move_j": ToolSpec(TickMotion, "advance", True),
+                               "solve_ik": ToolSpec(Arguments, "read tick")},
                         metadata=dict(physics_hz=250, time_limit_s=limit))
         env = SimpleNamespace(spec=spec, render_sample=lambda _: spec.start, public_state=lambda x: x,
                               evaluate=lambda row, seconds: None)

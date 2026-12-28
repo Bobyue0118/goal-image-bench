@@ -8,34 +8,17 @@ import numpy as np
 import warp as wp
 from simple_rua.environment import Evaluation, Goal, TaskSpec
 from simple_rua.recording.driver import TargetDriver
-from simple_rua_envs import yam as arm
-from simple_rua_envs.panda.robot import DEFAULT_GRIPPER
-from yam_arena import constants as c
 
+from gib.embodiments import resolve
 from gib.registry.evidence import RENDERER
-from gib.runtime import controller, yam
-from gib.stations.camera import ASSETS, TABLE_Z
+from gib.stations.camera import TABLE_Z
 from gib.validation.views import compare
 
 
 def robot_spec(p):
-    w = p.sensor.world
-    if p.task.station == "franka":
-        robot = json.loads((ASSETS / "rig.json").read_text())["robot"]
-    else:
-        robot = dict(
-            robot="Dual I2RT YAM",
-            description="Table centre, metres, x right, y away and z up. move_j takes synchronized "
-            "left q1..6, opening, right q1..6, opening. Radians, opening 0 closed to 1 fully open. "
-            "solve_ik requires arm left or right. External camera above two unmodified wrist feeds. "
-            "No automatic collision avoidance.",
-            bases={s: (v - [0, 0, TABLE_Z]).tolist() for s, v in w.bases.items()},
-            joint_limits=arm.LIMITS.tolist(),
-            max_gap_m=arm.OPEN,
-            tcp_offset_m=c.TCP_OFFSET,
-            pad_tip_past_tcp_m=c.PAD_TIP_PAST_TCP,
-            table=dict(size_xy_m=[1.2, 0.7]),
-        )
+    device = resolve(p.task.station)
+    robot = device.describe(p.sensor.world)
+    robot["tools"] = {k: v.description for k, v in device.tools.items()}
     robot["camera"] = p.cameras["initial"]
     robot["goal_cameras"] = [p.cameras[k] for k in p.task.goals]
     return robot
@@ -46,7 +29,7 @@ class Episode:
         self.p = prepared
         self.trace = trace
         t = prepared.task
-        self.yam = t.station == "dual_yam"
+        self.embodiment = resolve(t.station)
         note = (
             f"Reproduce the physical result specified by the {len(t.goals)} goal image(s). "
             "The last attachment shows the initial scene. Use the supplied robot tools. "
@@ -66,7 +49,6 @@ class Episode:
             deployment="gib.deployment.v1",
             time_limit_s=t.time_limit_s,
         )
-        tools = dict(tools=("move_j", "solve_ik")) if self.yam else {}
         self.spec = TaskSpec(
             t.id,
             note,
@@ -75,14 +57,11 @@ class Episode:
             30,
             tuple(Goal(k, prepared.images[k], prepared.cameras[k]) for k in t.goals),
             metadata=meta,
-            **tools,
+            tools=self.embodiment.tools,
         )
 
     def public_state(self, state):
-        keys = (
-            ("joint_pos", "left", "right") if self.yam else ("joints", "xyz", "quat_wxyz", "width", "yaw_deg")
-        )
-        return {k: state[k] for k in keys if k in state}
+        return self.embodiment.public_state(state)
 
     def reset_render_history(self):
         self.p.sensor.reset_history()
@@ -114,11 +93,7 @@ class Driver(TargetDriver):
     @contextmanager
     def open_controller(self, stop):
         with wp.ScopedDevice("cpu"):
-            folder = self.env.p.folder
-            if self.env.yam:
-                p = yam.YamController(yam.load(folder), "yam", self, None, stop)
-            else:
-                p = controller.Controller(controller.load(folder), DEFAULT_GRIPPER, self, None, stop)
+            p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
         yield p
 
     def after_tick(self):

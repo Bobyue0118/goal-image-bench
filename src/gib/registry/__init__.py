@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
-STATIONS = ("franka", "dual_yam")
+from gib.embodiments import OFFICIAL
+
+STATIONS = tuple(OFFICIAL)
 
 
 def name(s):
@@ -20,7 +22,7 @@ def create(path, station):
     path = Path(path)
     slug = name(path.name)
     if station not in STATIONS:
-        raise ValueError("Choose franka or dual_yam")
+        raise ValueError(f"Choose one of {STATIONS}")
     path.mkdir(parents=True, exist_ok=False)
     (path / "images").mkdir()
     (path / "task.toml").write_text(
@@ -101,7 +103,7 @@ def load(path):
         if unknown := section.keys() - keys:
             raise ValueError(f"Unsupported setting(s): {sorted(unknown)}")
     if name(data["id"]) != path.name or data["station"] not in STATIONS:
-        raise ValueError("Task ID must match folder and station must be franka or dual_yam")
+        raise ValueError(f"Task ID must match folder and station must be one of {STATIONS}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", data["version"]):
         raise ValueError("Use a numeric x.y.z version")
     limit = data.get("time_limit_s")

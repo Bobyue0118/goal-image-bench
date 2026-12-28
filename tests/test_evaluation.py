@@ -1,20 +1,20 @@
 """Deployment CLI policies and real-time evidence. No model accounts are used."""
-from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from simple_rua.agents import HARNESSES, Opening
-from simple_rua.agents.evaluation import Evaluation
 from simple_rua.agents.codex_timing import select
+from simple_rua.agents.evaluation import Evaluation
 from simple_rua.recording.decisions import Decisions, MissingEvidence
 from simple_rua.tools.bridge import Bridge
 

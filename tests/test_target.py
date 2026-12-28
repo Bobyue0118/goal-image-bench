@@ -1,7 +1,7 @@
 """Causality and absolute grids for deployment-time experiments."""
 import unittest
 
-from simple_rua.recording.target import Camera, NS, TargetClock
+from simple_rua.recording.target import NS, Camera, TargetClock
 
 
 class Target(unittest.TestCase):
@@ -38,9 +38,10 @@ class Target(unittest.TestCase):
 class SerialClock(unittest.TestCase):
     """Exercise the real target driver with a synthetic stepper and no GPU."""
     def setUp(self):
-        from types import SimpleNamespace
         from threading import Event, Lock
+        from types import SimpleNamespace
         from unittest.mock import Mock
+
         from simple_rua.recording.driver import TargetDriver
 
         spec = SimpleNamespace(fps=30, metadata={"time_limit_s": 1, "physics_hz": 250})

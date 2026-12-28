@@ -9,12 +9,10 @@ from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
-from simple_rua_envs.yam import SIDES
-from yam_arena import station
 
 from gib.registry.evidence import ISAAC
 
-from .camera import TABLE_Z, external
+from .camera import TABLE_Z
 from .stage import export, matrices
 
 
@@ -40,24 +38,21 @@ def intrinsics(cal):
 class Sensors:
     """One long-lived Kit process for the external camera and both YAM wrists."""
 
-    def __init__(self, world):
+    def __init__(self, world, embodiment):
         cmd = command()
         self.world = world
         self.mounts, self.hands = [], []
-        yam = world.meta["robot"] == "yam"
-        cal = external("dual_yam" if yam else "franka", None)
+        self.embodiment = embodiment
+        cal = embodiment.external()
         w, h = cal["image_size_px"]
         cameras = {"/root/external": (w, h, *intrinsics(cal))}
-        if yam:
-            rig = station.rig()
-            for side in SIDES:
-                mount = rig.wrist_cams[side]
-                self.mounts.append(mount)
-                self.hands.append(world.links[side + "/gripper"])
-                k = mount.lens
-                cameras[f"/root/{side}"] = (k.width, k.height, k.fx, k.fy, k.cx, k.cy)
-            h += k.height
-        self.shape = (h, w, 3)
+        for name, (link, mount) in embodiment.wrists(world).items():
+            self.mounts.append(mount)
+            self.hands.append(link)
+            k = mount.lens
+            cameras[f"/root/{name}"] = (k.width, k.height, k.fx, k.fy, k.cx, k.cy)
+        self.shapes = {p.split("/")[-1]: (h, w, 3) for p, (w, h, *_) in cameras.items()}
+        self.bytes = sum(int(np.prod(shape)) for shape in self.shapes.values())
         self.segments = [i for ids in world.segments.values() for i in ids]
         folder = world.folder.resolve().parent / "renderer"
         folder.mkdir(exist_ok=True)
@@ -123,13 +118,20 @@ class Sensors:
             packet += b"".join(particles[span].tobytes() for span in self.cloth)
         try:
             self.socket.sendall(packet)
-            data = self.stream.read(int(np.prod(self.shape)))
-            if len(data) != np.prod(self.shape):
+            data = self.stream.read(self.bytes)
+            if len(data) != self.bytes:
                 raise EOFError("Incomplete RGB buffer")
         except (OSError, EOFError) as exc:
             raise RuntimeError(f"Isaac Sim capture failed. See {self.log}") from exc
         self.reset = False
-        return np.frombuffer(data, np.uint8).reshape(self.shape)
+        pixels = np.frombuffer(data, np.uint8)
+        views = {}
+        offset = 0
+        for name, shape in self.shapes.items():
+            end = offset + int(np.prod(shape))
+            views[name] = pixels[offset:end].reshape(shape)
+            offset = end
+        return self.embodiment.compose_observation(views)
 
     def close(self):
         self.stream.close()

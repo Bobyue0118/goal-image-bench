@@ -43,3 +43,55 @@ class GoalProtocol(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     spec.goal_at(**bad)
+
+
+class StationContract(unittest.TestCase):
+    def test_catalog_matches_server_and_reference(self):
+        import asyncio
+        import json
+
+        from simple_rua.tools.robot import create_server
+
+        from gib.embodiments import resolve
+        from gib.evaluator.flow import program
+
+        for name, size in (("franka", 7), ("dual_yam", 14)):
+            device = resolve(name)
+            root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            (root / "trace").mkdir()
+            spec = TaskSpec("tools", "act", {}, np.zeros((4, 4, 3), np.uint8), 30, tools=device.tools)
+            env = SimpleNamespace(spec=spec, validate_actions=lambda actions: None)
+            bridge = Bridge(root, env, None, False)
+            specs = [v.public(k) for k, v in bridge.catalog.items()]
+            (root / "trace/robot_tools.json").write_text(json.dumps(specs))
+            server = create_server(root, bridge.allowed)
+            mcp = {t.name: t for t in asyncio.run(server.list_tools())}
+            self.assertEqual(set(mcp), bridge.allowed)
+            for tool in specs:
+                self.assertEqual(mcp[tool["name"]].inputSchema, tool["inputSchema"])
+            self.assertEqual("arm" in mcp["solve_ik"].inputSchema["required"], name == "dual_yam")
+            valid = dict(tool="move_j", points=[[0.0] * size])
+            batch = bridge.catalog["execute"]
+            self.assertEqual(batch.validate({"actions": [valid]})["actions"], [valid])
+            program([valid], name)
+            bad = [dict(tool="move_j", points=[[1.0, 2.0]]), dict(tool="move_j", points=[[False] * size])]
+            if name == "dual_yam":
+                bad.extend([dict(tool="gripper", width=0.02), dict(tool="move_l", points=[[1.0] * 7])])
+                self.assertNotIn("gripper", json.dumps(mcp["execute"].inputSchema))
+            for invalid in bad:
+                with self.assertRaises(ValueError):
+                    program([invalid], name)
+                with self.assertRaises(ValueError):
+                    batch.validate({"actions": [valid, invalid]})
+        with self.assertRaises(ValueError):
+            resolve("custom")
+
+    def test_composite_order(self):
+        from gib.embodiments import resolve
+
+        views = {"external": np.zeros((4, 4, 3)), "left": np.ones((2, 2, 3)), "right": np.full((2, 2, 3), 2)}
+        self.assertIs(resolve("franka").compose_observation(views), views["external"])
+        image = resolve("dual_yam").compose_observation(views)
+        self.assertEqual(image.shape, (6, 4, 3))
+        np.testing.assert_array_equal(image[4:, :2], views["left"])
+        np.testing.assert_array_equal(image[4:, 2:], views["right"])
