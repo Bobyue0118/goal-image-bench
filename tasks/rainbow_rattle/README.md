@@ -1,30 +1,44 @@
 # Rainbow rattle
 
-Build a horizontal wooden roller on a walnut assembly jig. Six frames form a single cage around two loose beech balls. Each frame carries a pair of differently stained staves between matching slices of the end wheels.
+Build a wooden roller that traps two loose beech balls. Twelve dyed staves join a pair of round maple wheels. Each wheel has twelve blind sockets on one face and a walnut journal on the other.
 
-The open view shows the two balls on the lowest pair and the exposed registration pins. The last two views show the completed rattle from opposite sides. Follow the sequence of colours on **both** faces. The curved cheeks and the circular inlay at each end line up when the frames are in order. The open view is a construction detail. Any route to the assembled result is valid.
+The **open** view shows the colour order and where the balls go. **Closed** shows how the second wheel fits. **Rattle** and **reverse** show the finished roller on its two bearings, viewed from opposite sides. Only the assembled result matters. Any assembly order is valid.
 
-## Mechanics
+## Parts and fixtures
 
-The stock dual YAM starts with two stacks of loose parts at different angles. A single frame spans 262 mm. Two tapered square tenons, spaced 234 mm apart, must enter the flared mortises underneath the next frame together. The 10 mm shanks fit 15 mm square throats. The outside of each end block has a projecting shoulder for the fingers. Narrow dark strips under each block bear on the course below.
+All sixteen loose parts are free rigid bodies under gravity. Both wheels are whole, 161 mm in diameter and 25 mm thick. Each stave is 154 mm long and 11 mm across. The sockets are 17 mm deep on a 130 mm pitch circle. A 19 mm flared mouth guides the chamfered end into a 12.2 mm bore. The collision model approximates each round socket with eight flats. Adjacent sockets share convex wall sections, with a continuous plate behind the holes. The exposed span of a fully seated stave is 120 mm.
 
-The four visible screws secure the jig to the bench. All six frames and both balls are independent Newton bodies under gravity. There are no latches, welds between courses, scripted object forces or simulator changes. This is a dry fit before glue-up. The wheel stays on the locating pins for inspection. Rotation on a stand, adhesive curing and sound are outside the simulation.
+At the start one wheel rests face up on a bored assembly pedestal. Its downward journal fits inside the pedestal. The other wheel lies face down on a low rest that supports its solid centre. Four shallow wooden pads between sockets protect each drilled face when laid flat and provide flat surfaces for the grippers. The twelve staves stand on their own ends, six on each side. Two 59.2 mm balls sit to the left. The stand at the rear has a pair of open, flared forks. The pedestal, rest and stand are fixed to the bench.
 
-The balls are 54 mm across. Once the crown is on, even the widest opening between adjacent staves is too small to pass one. The ends have real cavities built from convex wall sections. The balls use four convex portions each to retain surface resolution. The wood grain, dyed staves, inlay, fasteners and brass ferrules are modelled in the task. Small finish details and edge roundovers share the underlying structural colliders.
+The stock dual YAM uses contact alone. The joints are a dry fit. There are no latches, magnetic forces or scripted object motions. The model covers assembly and bearing support. It does not simulate sound or gluing.
 
-## Progress
+## Scoring
 
-Each of the 12 end joints and each of the two loaded balls earns one point out of 14. A point must survive the last 0.4 seconds of recorded observations. Contact under load with a robot link disqualifies the touched piece and its mating joint for that observation.
+The score is the fraction of 48 points retained throughout the final 0.4 seconds. A robot contact above 0.005 N disqualifies the touched part for that sample.
 
-* Each socket is measured against the actual pin directly below it, starting on the jig. A seated joint allows 3 mm along each transverse axis and 1.1 mm vertically. The coloured frame must also be within 6° of its pictured orientation and its end within 8 mm on each horizontal axis and 4 mm vertically of the pictured seat. This allows accumulated fit and compression while rejecting an offset stack, an inverted colour pair or a frame resting on top of a pin. The two ends can earn credit independently.
-* Both bottom joints must be seated for the balls to count. The centres must be in the trough between the lowest rails, within 77 mm of the middle along the length, 4 mm across and 27–35 mm above the bottom frame's datum. The balls are interchangeable and may roll along the rails. Their spin and order do not matter.
+| Feature | Points | Check |
+| --- | ---: | --- |
+| Seated ends | 24 | One per occupied socket. Insertion depth must be 13–18 mm, axial error at most 7°, and radial error at most 2 mm at both the face and the tip. Two ends assigned to the same socket earn nothing there. |
+| Colour order | 12 | One per stave in the correct place around the wheel. Both ends must be seated. The best common cyclic shift and reading direction are used. |
+| Captured balls | 4 | Two per ball with its centre at least 27 mm inside both faces and within 52 mm of each wheel axis. There must be no two consecutive missing staves. |
+| Bearing support | 8 | Four per journal seated on a fork. Each wheel must have load-bearing contact at the bearing seat and be within 6 mm axially, 3.5 mm radially and 4° of its target axis. |
 
-## Reference and checks
+The two wheels are interchangeable, as are the two balls. The assembled roller may turn about its axle. The balls may roll freely inside. One missing stave leaves a 54 mm gap, too narrow for a ball. Two missing neighbours open an escape route.
 
-The reference uses only synchronized 14-value `move_j` waypoints. Both grippers grasp the two ends, lift clear of the preceding pins, correct the yaw and lower the frame onto its supports. After four frames the wrists cant out 21° and load the two balls together. The arms then install the two remaining frames, release and return home.
+## Reference motion
 
-For a physical negative control, replay the same solution while keeping the right arm at its approach pose during the ball transfer. Specifically, in the fifth call copy the right seven values of the first waypoint to every interior waypoint. This makes the robot finish the entire shell with just one ball. The result earns 13/14. A second control swaps the two equatorial frames at pickup and preserves the target heights in the third and fourth transfers. All six frames still close around both balls. This earned 8/14 in a Newton action replay. The first two levels, the crown joint and both balls count. The three seams involving the swapped pair do not match the pictured order.
+The reference calls only the public `move_j` tool. Each waypoint gives the six joint angles and normalized opening of the left arm, then the same seven numbers for the right. The arms pick the two far central staves individually, insert four pairs in succession with one stave in each hand, then insert the two near central staves individually. The left gripper loads the balls one at a time. The right gripper grasps the remaining wheel by its journal and lowers it onto all twelve exposed tips.
+
+For the final move each arm pinches a wheel at the rim between sockets. The grippers maintain inward pressure while lifting clear of the pedestal. They tip the cylinder through 90° and roll it about its axis to stay within joint limits, lower both journals into the forks, release and withdraw. The external camera covers the whole path, including the highest point of the turn. The two wrist views show the fit between the fingers and each wheel.
+
+## Checks
+
+A reference replay using the stock physics engine took 114.21 seconds. The first eight calls left 1, 2, 4, 6, 8, 10, 11 and 12 staves seated in the lower wheel. The score stayed at 12/48 until the second wheel captured the balls, then rose to 40/48. Both journals settling into the forks brought it to 48/48. During the final call and settling period all 24 ends stayed engaged for 622 recorded samples. The shallowest insertion was 14.59 mm.
+
+For a physical negative control, omit the tenth call, which picks up the second ball. Starting from the same loose parts, the robot completed the roller and mounted both journals. The second ball stayed on the table. The resulting score was 46/48.
+
+Separate scoring checks on copies of the completed trace gave 46/48 for exchanging two colours and 38/48 for removing two neighbouring staves. Exchanging the two balls or reversing the colour cycle preserved full credit.
 
 ## Provenance
 
-This is a new procedural adaptation of the author's AsPictured D12 rainbow rattle concept. The horizontal assembly uses paired stave frames to make two-handed handling possible on the stock arms. The contributor created the task geometry, textures and motion sequence for redistribution with Goal Image Bench. They use no downloaded models or texture packs. The station supplies the robot, table and lighting. Its existing notices in `THIRD_PARTY.md` still apply.
+This task adapts the author's AsPictured D12 rainbow rolling rattle. It preserves the full end wheels, independent staves, socket pattern, colour cycle and two captive balls. The assembly pedestal is separate from the forked stand to give the two arms room to turn the roller. The contributor created the geometry, procedural wood textures, inlays and arm trajectories for redistribution with Goal Image Bench. The shared station provides the robots, table and lighting under the existing notices in `THIRD_PARTY.md`.
