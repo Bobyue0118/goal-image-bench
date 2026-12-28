@@ -119,6 +119,59 @@ class RuntimeTests(unittest.TestCase):
                     ["motion.begin", "safety.trigger", "safety.end", "motion.end"],
                 )
 
+    def test_patch_capabilities_and_solver_history(self):
+        from gib.runtime.dynamics import _FlexSolver
+        from gib.runtime.session import serial_reason
+
+        device = resolve("franka")
+        live = SimpleNamespace(no_lookahead=False)
+        patch_info = SimpleNamespace(branch={"patch_sha256": "custom"})
+        self.assertEqual(serial_reason(device, patch_info, live), "patch_without_restore")
+        patch_info.branch["rewindable"] = True
+        self.assertIsNone(serial_reason(device, patch_info, live))
+        f = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
+        scene = Scene()
+        scene.rope(
+            "rope",
+            [[i * 0.02, 0.1, 0.04] for i in range(8)],
+            radius=0.005,
+            node_mass=0.002,
+            color=(40, 90, 60),
+        )
+        compile_scene(f, "franka", {"initial": scene})
+        c = device.create_controller(f, SimpleNamespace(send=lambda event: None), threading.Event())
+        with self.assertRaisesRegex(ValueError, "requires"):
+            Runtime(c, rewindable=True, patched=True)
+        solver = c.sim.solver
+        solver.history = np.array([0.0])
+        original = _FlexSolver.step
+
+        def step(self, *args, **kwargs):
+            self.history += 1
+            return original(self, *args, **kwargs)
+
+        def save(self):
+            return {"history": self.history}
+
+        def restore(self, values):
+            self.history[:] = values["history"]
+
+        self.enterContext(patch.object(_FlexSolver, "step", step))
+        self.enterContext(patch.object(_FlexSolver, "save_state", save, create=True))
+        self.enterContext(patch.object(_FlexSolver, "restore_state", restore, create=True))
+        r = Runtime(c, rewindable=True, patched=True)
+        self.assertEqual(solver.history[0], 0.0)
+        r.advance()
+        cp = r.checkpoint()
+        for _ in range(17):
+            r.advance()
+        r.restore(cp)
+        self.assertEqual(solver.history[0], 2.0)
+        with patch.object(_FlexSolver, "restore_state", lambda self, values: None):
+            r.advance()
+            with self.assertRaisesRegex(RuntimeError, "failed to restore"):
+                r.restore(cp)
+
     def test_stuck_and_gripper(self):
         for name in OFFICIAL:
             r = self.robot(name)

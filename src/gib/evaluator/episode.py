@@ -99,7 +99,9 @@ class Driver(TargetDriver):
     def open_controller(self, stop):
         with wp.ScopedDevice("cpu"):
             p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
-        yield Runtime(p, rewindable=self.lookahead)
+        patch = self.env.p.task.branch
+        probe = bool(patch and patch.get("rewindable"))
+        yield Runtime(p, rewindable=self.lookahead or probe, patched=bool(patch))
 
     def after_tick(self):
         sim = self.physics.sim

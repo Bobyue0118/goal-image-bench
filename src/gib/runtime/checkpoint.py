@@ -1,6 +1,6 @@
 """Private idle snapshots. Reconstruct derived contact state without charging a tick."""
 
-from copy import copy, deepcopy
+from copy import copy
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -29,10 +29,14 @@ class Checkpoint:
 class NewtonState:
     """Actual arrays may swap at each solve. Resolve their current owners on every use."""
 
-    def __init__(self, sim):
+    def __init__(self, sim, *, patched=False):
         self.sim = sim
         self.model, self.data = sim.solver.mj_model, sim.solver.mj_data
-        self.extra = sim.solver if sim.world.cords and hasattr(sim.solver, "save_state") else None
+        self.extra = sim.solver if patched else None
+        if patched and not all(
+            callable(getattr(self.extra, k, None)) for k in ("save_state", "restore_state")
+        ):
+            raise ValueError("A rewindable patch requires _FlexSolver.save_state and restore_state")
         self.before = self.initial = None
 
     def buffers(self):
@@ -45,13 +49,22 @@ class NewtonState:
             if force is not None:
                 yield "scratch." + name, force.numpy()
 
+    def extra_state(self):
+        extra = self.extra.save_state()
+        if not isinstance(extra, dict) or not all(
+            isinstance(k, str) and isinstance(a, np.ndarray) and a.dtype.kind in "biuf"
+            for k, a in extra.items()
+        ):
+            raise TypeError("Expected a mapping of names to numeric solver arrays")
+        return {k: a.copy() for k, a in extra.items()}
+
     def capture(self):
         arrays = {k: v.copy() for k, v in self.buffers()}
         mj = np.empty(mujoco.mj_stateSize(self.model, INTEGRATION))
         mujoco.mj_getState(self.model, self.data, mj, INTEGRATION)
         arrays["integration"] = mj
         if self.extra is not None:
-            arrays["extra"] = deepcopy(self.extra.save_state())
+            arrays["extra"] = self.extra_state()
         return arrays
 
     def apply(self, arrays):
@@ -59,7 +72,13 @@ class NewtonState:
         for name, dst in self.buffers():
             dst[:] = arrays[name]
         if self.extra is not None:
-            self.extra.restore_state(deepcopy(arrays["extra"]))
+            saved = arrays["extra"]
+            self.extra.restore_state({k: a.copy() for k, a in saved.items()})
+            restored = self.extra_state()
+            if saved.keys() != restored.keys() or any(
+                a.dtype != restored[k].dtype or not np.array_equal(a, restored[k]) for k, a in saved.items()
+            ):
+                raise RuntimeError("Patched solver failed to restore its state")
 
     def save_state(self):
         if self.before is None and self.initial is None:

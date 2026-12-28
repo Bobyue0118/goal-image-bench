@@ -245,6 +245,44 @@ class LookaheadTest(unittest.TestCase):
         self.target = 400_000_000
         self.assertEqual(len(self.finish()), 13)
 
+    def test_protection_waits_for_confirmation(self):
+        self.start(render_history=7)
+        world = self.d.physics
+        hits = []
+        def advance(*,tentative=False):
+            world.tick += 1
+            if world.tick == 25:
+                if tentative:
+                    return False
+                hits.append(world.tick)
+            return True
+        world.advance = advance
+        self.d.env.reset_render_history = lambda: None
+        a = self.speculate(500_000_000)
+        self.assertTrue(a.barrier)
+        self.assertEqual(hits,[])
+        self.target = 80_000_000
+        self.bridge.call("clock", {})
+        self.assertEqual(hits,[])
+        self.assertEqual(world.tick,20)
+        self.assertTrue(self.speculate(500_000_000).barrier)
+        self.target = 100_000_000
+        self.bridge.call("clock", {})
+        self.assertEqual(hits,[25])
+        self.assertEqual(world.tick,25)
+        self.finish()
+        self.assertEqual(hits,[25])
+
+    def test_checkpoint_budget_halts_only_tentative_work(self):
+        self.start()
+        from simple_rua.recording.lookahead import Lookahead
+        with patch.object(Lookahead,"STATE_BYTES",1):
+            a=self.speculate(500_000_000)
+            self.assertGreater(a.state_bytes,1)
+            self.assertLessEqual(len(a.frames),1)
+        self.target=100_000_000
+        self.assertEqual(len(self.finish()),4)
+
     def test_server_prioritizes_ready_request_and_poll_confirms_deadline(self):
         self.start()
         d = self.d

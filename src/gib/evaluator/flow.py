@@ -60,11 +60,12 @@ def targets(p):
 
 
 def run_episode(run, p, entry, *, requests=None, live=None):
-    from simple_rua.runner import supervise
+    from simple_rua.runner import save_images, supervise
 
     from gib.agents.sandbox import prepare_sandbox
     from gib.evaluator.audit import audit, reconstruct
     from gib.evaluator.episode import Driver, Episode
+    from gib.runtime.session import serial_reason
 
     t = p.task
     if t.digest() != p.digest:
@@ -77,11 +78,11 @@ def run_episode(run, p, entry, *, requests=None, live=None):
     limit = t.time_limit_s * NS
     with ExitStack() as stack:
         env = Episode(p, stack.enter_context((run / "frames.jsonl").open("x")))
-        from simple_rua.runner import save_images
 
         save_images(env.spec, run / "obs", keys=("goal",))
         harness = evidence = model = effort = None
-        lookahead = False
+        reason = serial_reason(env.embodiment, t, live)
+        lookahead = reason is None
         if live is not None:
             from simple_rua.agents.codex import Codex
             from simple_rua.agents.evaluation import Evaluation
@@ -91,7 +92,6 @@ def run_episode(run, p, entry, *, requests=None, live=None):
             harness = Codex(run, model, effort, stack=stack)
             entry = dict(entry, version_cli=harness.version(), fast=live.fast)
             evidence = Evaluation(harness, fast=live.fast)
-            lookahead = env.embodiment.rewindable and not live.no_lookahead and not t.branch
         else:
             agent, policy = "scripted", "gib.agents.replay:replay"
             if any(c.get("tool") == "run" for g in requests for c in g["calls"]):
@@ -100,7 +100,8 @@ def run_episode(run, p, entry, *, requests=None, live=None):
         source = Decisions(limit_ns=limit, evidence=evidence, frozen=requests)
         driver = Driver(env, source, lookahead=lookahead)
         write_json(
-            run / "entry.json", dict(entry, agent=agent, model=model, effort=effort, lookahead=lookahead)
+            run / "entry.json",
+            dict(entry, agent=agent, model=model, effort=effort, lookahead=lookahead, serial_reason=reason),
         )
         try:
             result = supervise(run, env, agent, policy, model, effort, stack, harness=harness, driver=driver)

@@ -1,6 +1,7 @@
 """Mandatory, whole-robot protection. All times below are 2 ms drive intervals."""
 
 from collections import deque
+from copy import deepcopy
 
 import numpy as np
 from simple_rua.environment import MotionResult
@@ -36,10 +37,11 @@ class Safety:
     def save_state(self):
         if self.active:
             raise ValueError("Cannot checkpoint during retreat")
-        return np.stack(self.history), self.latched, self.last
+        return np.stack(self.history), self.latched, deepcopy(self.last)
 
     def restore_state(self, state):
-        history, self.latched, self.last = state
+        history, self.latched, last = state
+        self.last = deepcopy(last)
         self.history.clear()
         self.history.extend(history.copy())
         self.overload = 0

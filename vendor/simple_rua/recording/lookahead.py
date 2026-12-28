@@ -1,5 +1,6 @@
 """Tentative simulation while the owner thread waits for the next tool call."""
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
+import sys
 import time
 
 from .target import NS, ceil_div
@@ -16,11 +17,26 @@ class Exposure:
     checkpoint: object = None
 
 
+def retained_bytes(value):
+    """Conservative per-sample accounting. Include numpy views and flexible state."""
+    if hasattr(value, "nbytes"):
+        return max(sys.getsizeof(value), int(value.nbytes))
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        return size + sum(retained_bytes(v) for v in value.values())
+    if isinstance(value, (tuple, list)):
+        return size + sum(retained_bytes(v) for v in value)
+    if is_dataclass(value):
+        return size + sum(retained_bytes(getattr(value, f.name)) for f in fields(value))
+    return size
+
+
 class Lookahead:
     """H paces private computation only. The decision source still owns T."""
     RATE = 95
     WINDOW_NS = 8 * NS
     VIDEO_BYTES = 32 << 20
+    STATE_BYTES = 128 << 20
 
     def __init__(self, driver):
         self.driver = driver
@@ -32,7 +48,7 @@ class Lookahead:
         self.barrier = False
         self.steps = driver.steps.copy()
         self.frames = []
-        self.counted = self.size = 0
+        self.counted = self.size = self.state_bytes = 0
         self.rendering = None
 
     def _stage(self, frame):
@@ -61,7 +77,8 @@ class Lookahead:
             self.counted += 1
         tick, shot = self._next()
         next_ns = min(tick, shot)
-        if self.barrier or next_ns > self.limit or self.size >= self.VIDEO_BYTES:
+        if (self.barrier or next_ns > self.limit or self.size >= self.VIDEO_BYTES
+                or self.state_bytes >= self.STATE_BYTES):
             return None
         if shot <= tick and (self.rendering is not None or len(self.frames) - self.counted >= 2):
             # At most one render and two unfinished images. Keep servicing the socket.
@@ -73,6 +90,7 @@ class Lookahead:
         d = self.driver
         if self.initial is None:
             self.initial = d.physics.checkpoint()
+            self.state_bytes = retained_bytes(self.initial)
         tick, shot = self._next()
         self.now = min(tick, shot)
         if tick == self.now:
@@ -84,6 +102,7 @@ class Lookahead:
             frame = d.snapshot(shot, self.steps)
             self.steps = []
             frame.checkpoint = d.physics.checkpoint()
+            self.state_bytes += retained_bytes(frame.checkpoint) + retained_bytes(frame.row)
             self.frames.append(frame)
             if d.render_on_commit:
                 # An opaque temporal renderer must never see an unconfirmed sample.
@@ -118,6 +137,10 @@ class Lookahead:
         if self.initial is None:
             return
         self._drain()
+        rgb_bytes = sum(f.rgb.nbytes for f in self.frames if f.rgb is not None)
+        for frame in self.frames[self.counted:]:
+            if frame.packet is not None:
+                self.size += frame.packet.result().size
         keep = len(self.frames)
         while keep and self.frames[keep - 1].target_ns > end:
             keep -= 1
@@ -154,4 +177,5 @@ class Lookahead:
             d.now = self.now
         d.bridge.log("lookahead.commit", source="environment", tick=d.physics.tick,
                      data=dict(start_ns=self.origin, ahead_ns=self.now, target_ns=end,
-                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback, safety_barrier=self.barrier))
+                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback, safety_barrier=self.barrier, state_bytes=self.state_bytes,
+                               encoded_bytes=self.size, rgb_bytes=rgb_bytes))

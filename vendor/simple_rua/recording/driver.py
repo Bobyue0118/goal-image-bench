@@ -45,7 +45,8 @@ class TargetDriver:
         self.ahead = None
         if lookahead:
             meta.update(lookahead_rate=Lookahead.RATE / 100, lookahead_window_ns=Lookahead.WINDOW_NS,
-                        lookahead_video_bytes=Lookahead.VIDEO_BYTES, render_history=render_history,
+                        lookahead_video_bytes=Lookahead.VIDEO_BYTES, lookahead_state_bytes=Lookahead.STATE_BYTES,
+                        render_history=render_history,
                         render_on_commit=render_on_commit)
 
     def timestamp(self, event, host_ns):

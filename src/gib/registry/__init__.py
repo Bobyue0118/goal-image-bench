@@ -114,8 +114,11 @@ def load(path):
         raise ValueError("Use unique goal labels distinct from initial")
     branch = raw.get("simulator")
     if branch is not None:
-        if set(branch) != {"base_sha256", "patch_sha256"} or not all(
-            re.fullmatch("[a-f0-9]{64}", v) for v in branch.values()
+        if type(branch.get("rewindable", False)) is not bool:
+            raise ValueError("simulator.rewindable must be a boolean")
+        digests = {"base_sha256", "patch_sha256"}
+        if set(branch) - {"rewindable"} != digests or not all(
+            re.fullmatch("[a-f0-9]{64}", branch[k]) for k in digests
         ):
             raise ValueError("Declare the official base and patch SHA-256")
         if sha256((path / "sim/changes.patch").read_bytes()).hexdigest() != branch["patch_sha256"]:

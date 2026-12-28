@@ -6,14 +6,46 @@ from .checkpoint import Checkpoint, NewtonState
 from .safety import Safety
 
 
+def serial_reason(device, task, live):
+    if live is None:
+        return "frozen_decisions"
+    if live.no_lookahead:
+        return "disabled"
+    if not device.rewindable:
+        return "controller"
+    if task.branch and not task.branch.get("rewindable"):
+        return "patch_without_restore"
+    return None
+
+
 class Runtime:
-    def __init__(self, controller, *, rewindable):
+    def __init__(self, controller, *, rewindable, patched=False):
         self.controller = c = controller
         self.sim = c.sim
         self.lock = c.lock
         self.safety = Safety(c)
         self.owner = object()
-        self.newton = NewtonState(c.sim) if rewindable else None
+        self.newton = NewtonState(c.sim, patched=patched) if rewindable else None
+        if patched and rewindable:
+            self.verify_patch()
+
+    def verify_patch(self):
+        # Verify at tick zero, before launching a model or publishing an observation.
+        start = self.checkpoint()
+        for i in range(2):
+            if not self.advance(tentative=True):
+                raise ValueError("Cannot verify patched solver during an initial collision")
+            state = self.newton.capture()
+            extra = state.pop("extra")
+            if i == 0:
+                baseline, expected = state, extra
+            elif (
+                extra.keys() != expected.keys()
+                or any(not np.array_equal(expected[k], a) for k, a in extra.items())
+                or any(not np.array_equal(baseline[k], a) for k, a in state.items())
+            ):
+                raise RuntimeError("Non-deterministic patch after idle restore")
+            self.restore(start)
 
     @property
     def tick(self):
