@@ -186,14 +186,14 @@ def coupe(s, parked):
 
 
 def setup(label: str) -> Scene:
-    cams = {
-        "initial": ([0, -0.295, 1.225], [0, -0.030, 0.025], 2190),
-        "centering": ([-0.076, -0.66, 0.19], [0, 0, 0.091], 1730),
-        "crossing": ([0.08, -0.46, 0.73], [0, 0, 0.07], 2010),
-        "profile": ([0, -0.745, 0.105], [0, 0, 0.102], 1930),
+    # Only goal views use close-ups. The initial scene also drives live observations.
+    cameras = {
+        "initial": None,
+        "centering": Camera([-0.076, -0.66, 0.19], [0, 0, 0.091], fx=1730, fy=1730),
+        "crossing": Camera([0.08, -0.46, 0.73], [0, 0, 0.07], fx=2010, fy=2010),
+        "profile": Camera([0, -0.745, 0.105], [0, 0, 0.102], fx=1930, fy=1930),
     }
-    eye, target, focal = cams[label]
-    s = Scene(Camera(eye, target, fx=focal, fy=focal))
+    s = Scene(camera=cameras[label])
     stage = label == "centering"
     start = label == "initial"
     foundation(s)

@@ -2,6 +2,8 @@
 
 Five wooden blocks make a dry arch over a canal. The packet boat serves twice. First its inverted hull carries the two inner stones while the mason fits the key. After the arch takes the load, the same boat returns upright below the road and the red coupe parks above it.
 
+The initial image and live observations use the standard dual YAM external and wrist cameras at their native resolution. The three goal images use separate external views to show the joints and clearances.
+
 The `centering` image shows the intermediate load-bearing arrangement before closure. The cut of the inverted hull follows the two sloping intrados faces. Its cabin sits on the small timber stand. The `crossing` and `profile` views show one final arrangement. Use the colour sequence, the meeting of the inlaid bands and the gaps above the upright boat to read the shape of the arch. The two road inlays register the width of the car and the alignment of the spans.
 
 ## Construction and control
@@ -37,5 +39,3 @@ A gravity-only comparison starts with the `centering` layout and leaves the arms
 ## Provenance
 
 Adapted from the author's D03 task in the AsPictured assembly collection. This version consolidates the abutments and approach pieces into the mounted base and replaces the lowering wedges with a short stand under the cabin. The design preserves the role of the boat as a removable form. All task geometry, grain and inlays are generated locally by `scene.py` and `workshop.py`. No external textures, meshes, photographs or model-generated images are distributed. The new artwork is contributed for redistribution with this task. The stock station and renderer retain their existing terms as recorded in `THIRD_PARTY.md`.
-
-The review image `assets/rollout-final.png` is the last frame of the locally recorded Astra-6.3 High x Codex evaluation selected in `submission.json`. It is for reviewers only and is excluded from the goal images shown to the model.
