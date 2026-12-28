@@ -1,45 +1,53 @@
-# Goal Image Bench
+<h1 align="center">Goal Image Bench</h1>
 
-**Can a robot infer the steps of a task from images of the result?**
+<p align="center">
+  Given a goal image, Robot Use Agents (RUAs) can now accomplish complex, long-horizon manipulation tasks.<br>
+  <strong>But where are their limits?</strong><br>
+  <strong>And how long would it take them to complete these tasks in the real world?</strong>
+</p>
 
-Goal Image Bench is a community-built benchmark for robotic manipulation in simulation. An agent sees the initial scene and one or more goal images. It must decide what to move, in what order and how to grasp and release each object.
+**Goal Image Bench** is a community-built benchmark for robotic manipulation in simulation. We measure how much of a visual goal an agent can achieve and how long a person would have to wait.
 
-| Initial scene | Robot solution (4×) | Goal image |
-| :---: | :---: | :---: |
-| <img src="docs/images/initial.png" width="360" alt="Four loose blocks on a table"> | <img src="docs/images/reference.gif" width="360" alt="A Franka arm places two supports, then a beam and a roof"> | <img src="docs/images/goal.png" width="360" alt="A yellow roof on a blue beam spanning two red supports"> |
+We’re collecting the first set of tasks. [Contribute a task](#contribute-a-task) · [Author guide](docs/authoring.md) · [Evaluation protocol](protocols/deployment-v1.md)
 
-How far apart should the red supports stand so the beam stays up when the gripper lets go? The agent has to work this out from the two outer images. The animation shows a scripted reference solution that the evaluator keeps hidden.
+## From a picture to a plan
 
-[How evaluation works](#how-evaluation-works) · [Contribute a task](#contribute-a-task) · [Author API](docs/authoring.md) · [Submission checklist](CONTRIBUTING.md)
+Imagine showing a robot a photo of your desk and asking it to *put everything back like this*. The picture tells it which way the notebook should face, where the cables belong and how much space to leave for writing. Swap in a photo of the same desk set up for a video call, and the robot has a different job.
 
-## How evaluation works
+The hard part is working backward from the result. A part that belongs at the top of an assembly may have to come off first to make room underneath. Pulling one end of a cable can undo a loop the robot just made. The agent has to choose a sequence of grasps, watch what actually moves and recover when a step goes wrong.
 
-- **Observation.** The agent receives ordered goal views, a live view of the starting scene, camera calibration and robot specifications. Additional images can reveal an occluded part or show an intermediate assembly.
-- **Action.** The agent uses public robot commands and gets fresh images and robot state after each move. Thinking and motion share an [evaluation clock](protocols/deployment-v1.md). The author sets the deadline. Scripts have a separate audited budget of 2% of that time.
-- **Progress.** Each task awards a score from **0 to 1**. Its scorer can inspect object poses and contacts across the episode, including information hidden from the agent. In the example above, placing both supports earns 0.5. Completing the structure earns 1.0.
+Each task starts with a live camera view and one or more goal images. The agent controls a simulated robot and receives updated images and robot state as it acts. A second angle can reveal a hidden connection.
 
-Both stations use **Newton** for physics and **ViewerRTX** for rendering.
+**Can the agent infer the missing steps from the finished object alone?** We can test this by keeping the starting scene and final goal fixed, then repeating the task with an extra image of an intermediate step.
 
-| Station | Robot | Camera observations |
+## How long would you wait?
+
+If your meeting starts in five minutes, a perfectly arranged desk after ten minutes is still too late.
+
+Each task has a deadline and a **progress score from 0 to 1**. Together, progress and elapsed time tell us how far the robot got before the deadline and how quickly it finished when it succeeded. The scorer can inspect physical state and contact history hidden from the agent, so it can distinguish a stable assembly from one the gripper is still holding up.
+
+We estimate how long a person would wait for a real robot using a shared [evaluation clock](protocols/deployment-v1.md) in simulation. Model reasoning, camera feedback and robot motion all take time. The clock counts overlapping work once and excludes delays from running the simulator.
+
+## Contribute a task
+
+What can you show a robot in a picture that it still struggles to do? Start with an empty station and design your own scene, goal images, deadline and scoring rules.
+
+| Station | Robot | Cameras |
 | --- | --- | --- |
 | `franka` | One Franka Panda with an 80 mm Panda Hand | External view |
 | `dual_yam` | Two I2RT YAM arms | External view and two fixed wrist cameras |
 
-## Contribute a task
+Both stations use **Newton** for physics and **ViewerRTX** for rendering. You can set the external camera for each view and work with rigid objects, ropes and cloth. If your task needs different rope or cloth dynamics, you can include a [task-specific Newton patch](docs/architecture.md#a-task-specific-newton-patch).
 
-We are collecting the first set of tasks. Start from either empty station and design a physical goal that is easy to recognize but hard to achieve. The simulator supports rigid objects, ropes and cloth. The block assembly above is a documentation example.
+### What qualifies?
 
-You choose the scene, goal views, deadline and scoring rules. The benchmark fixes the robots, wrist cameras, renderer and clock. Before submitting, show that your task is both solvable and challenging.
+- **Solvable.** Your reference solution scores **1.0 twice** using only the public robot commands.
+- **Measurable.** A reachable intermediate state earns partial credit. Binary scoring is ineligible.
+- **Challenging.** One valid **Astra High** episode scores **≤ 0.4** before rounding. This threshold applies to progress in that episode. Fast is optional.
 
-| What to demonstrate | Submission requirement |
-| --- | --- |
-| A robot can solve it | Your reference solution scores **1.0 twice** using the public robot commands. |
-| The score measures progress | A reachable intermediate state earns partial credit. Binary scoring is ineligible. |
-| The task challenges the baseline | One valid **Astra High** episode earns **progress ≤ 0.4** before rounding. |
+### Get started
 
-### 1. Preview an empty station
-
-Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. Preview and verification require no model account. If you plan to contribute, clone your fork in the first step.
+Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. If you plan to submit a task, clone your fork. Preview and verification require no model account.
 
 ```bash
 git clone https://github.com/ru-arcl/goal-image-bench.git
@@ -51,23 +59,14 @@ gib new my_task --station dual_yam
 gib preview tasks/my_task
 ```
 
-For a single arm, use `--station franka` instead. Preview prints the image directory under `output/`. The first run may take several minutes to compile shaders.
+Use `--station franka` for a single arm. The first preview may take a few minutes to compile shaders.
 
-### 2. Define the goal and the score
+Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and run Astra High using **your own model quota**. Open **one pull request per task** using the [submission checklist](CONTRIBUTING.md). Maintainers independently verify and rerun tasks before publishing results.
 
-Work inside `tasks/my_task/`. The [author API](docs/authoring.md) covers units, camera parameters, scene objects and robot commands.
+<details>
+<summary><strong>Verify, evaluate and submit</strong></summary>
 
-| File | What to provide |
-| --- | --- |
-| `task.toml` | Set `time_limit_s` and list the ordered goal labels in `images.goals`. |
-| `scene.py` | Implement `setup(label)` for `initial` and every goal. Use the same assets across layouts. You can set a different external camera for each label. |
-| `score.py` | Implement `score(record, goals)` and return a dictionary with numeric `progress` in [0, 1]. |
-| `reference.py` | Implement `actions()` using only the public robot commands. |
-| `README.md` | Explain the physical goal, equivalent solutions, scoring, failure cases and asset permissions. |
-
-If the default rope or cloth simulation cannot capture the behavior your task needs, include a [task-specific Newton patch](docs/architecture.md#a-task-specific-newton-patch). The evaluator applies it only to your task.
-
-### 3. Verify the task
+For third-party tasks, start with `gib check`. It reads the package without running task code. Review and isolate unfamiliar Python and physics patches before preview or verification.
 
 ```bash
 gib preview tasks/my_task --save
@@ -75,39 +74,38 @@ gib check tasks/my_task
 gib verify tasks/my_task
 ```
 
-Preview saves `images/initial.png` and one PNG per goal label. Verification rebuilds every image, checks the live starting frame, runs the reference twice and tests for partial credit. Inspect the videos and test a plausible wrong result against your scorer.
+Verification rebuilds the images, checks the live starting frame, runs the reference twice and tests for partial credit. Inspect the videos and test a plausible wrong result against your scorer.
 
-For third-party tasks, start with `gib check`. It reads the package without running task code. Review and isolate unfamiliar Python and physics patches before preview or verification.
+Install and authenticate a compatible Codex CLI with access to Astra High. The script sandbox requires Linux Landlock and Python 3.12 at `/usr/bin/python3`. Scripts have a separate audited budget of 2% of your task deadline.
 
-### 4. Evaluate and submit
-
-Run the evaluation on your own GPU. Install and authenticate a compatible Codex CLI with access to Astra High. The script sandbox requires Linux Landlock and Python 3.12 at `/usr/bin/python3`.
-
-Set `VERIFY_DIR` to the directory printed by `gib verify`. Run the setup script once per installation. **The evaluation command uses your model quota.**
+Set `VERIFY_DIR` to the directory printed by `gib verify`. Run the setup script once per installation. **The evaluation command uses your model quota.** Add `--fast` to enable Fast mode.
 
 ```bash
 bash scripts/setup-agent.sh
 gib eval tasks/my_task --verification "$VERIFY_DIR"
 ```
 
-Astra High runs with Fast off by default. Add `--fast` to enable it. Both modes qualify.
-
-Set `RUN_DIR` to the directory printed by `gib eval`. Review `report.json`, `score.json` and `video/scene.mp4`, then generate the submission index.
+Set `RUN_DIR` to the directory printed by `gib eval`. Review `report.json`, `score.json` and `video/scene.mp4` before packaging.
 
 ```bash
 gib pack tasks/my_task --run "$RUN_DIR"
 gib check tasks/my_task --submission
 ```
 
-Open **one pull request per task**. Include only `tasks/my_task/` with its generated `submission.json`. Follow the [submission checklist](CONTRIBUTING.md) and keep raw runs, model traces and credentials out of Git. Maintainers independently verify and rerun accepted tasks.
+Include only `tasks/my_task/` with its generated `submission.json` in the pull request. Keep raw runs, model traces and credentials out of Git.
 
-## Reproduce a result
+</details>
 
-With the same task revision and saved evaluation directory, you can recompute the score or replay the recorded actions without calling the model.
+<details>
+<summary><strong>Replay or rescore a saved run</strong></summary>
+
+Use the same task revision and set `RUN_DIR` to the saved evaluation directory. Neither command calls the model.
 
 ```bash
 gib rescore tasks/my_task --run "$RUN_DIR"
 gib replay tasks/my_task --run "$RUN_DIR"
 ```
 
-[Evaluation protocol](protocols/deployment-v1.md) · [Architecture](docs/architecture.md) · [Review and releases](docs/review.md) · [Asset sources and licenses](THIRD_PARTY.md)
+</details>
+
+[Architecture](docs/architecture.md) · [Review and releases](docs/review.md) · [Asset sources and licenses](THIRD_PARTY.md)
