@@ -47,7 +47,7 @@ def link5_hulls(data, arrays):
         yield nt.Mesh(points[vertices], indices, compute_inertia=False, maxhullvert=len(vertices))
 
 
-def add_shapes(b, i, data, arrays, render, *, split_link5=False):
+def add_shapes(b, i, data, arrays, render, folder, *, split_link5=False):
     base = xf(data["pose"]) if i == -1 else wp.transform_identity()
 
     def loc(s):
@@ -75,10 +75,14 @@ def add_shapes(b, i, data, arrays, render, *, split_link5=False):
     cfg = b.ShapeConfig(density=0, has_shape_collision=False, has_particle_collision=False)
     for s in data["visual"]:
         uv = texture = None
-        if "texture" in s:
+        if "uv" in s:
             uv = arrays[s["uv"]]
             uv[:, 1] = 1 - uv[:, 1]
-            texture = arrays[s["texture"]]
+            texture = (
+                arrays[s["texture"]]
+                if "texture" in s
+                else str((folder / s["maps"]["diffuse"]).resolve(strict=True))
+            )
         mesh = nt.Mesh(
             arrays[s["vertices"]],
             arrays[s["faces"]].flatten(),
@@ -128,7 +132,7 @@ class World:
                 assert name in ("table", "pedestal") or data.get("fixed"), name
                 i = -1
             with np.load(folder / (name + ".npz")) as arrays:
-                add_shapes(b, i, data, arrays, render, split_link5=name == "panda_link5")
+                add_shapes(b, i, data, arrays, render, folder, split_link5=name == "panda_link5")
         assert list(self.ids) == self.slots
         if self.meta.get("connect"):
             from newton.solvers import mujoco

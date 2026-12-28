@@ -4,6 +4,7 @@ import math
 import shutil
 from contextlib import ExitStack
 
+from PIL import Image
 from simple_rua.recording.decisions import FORMAT, Decisions
 
 from gib.registry import write_json
@@ -73,7 +74,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
         (run / name).mkdir(mode=0o700)
     trace = run / "trace"
     for i, label in enumerate(t.goals, 1):
-        shutil.copyfile(t.picture(label), run / "obs" / ("goal.png" if i == 1 else f"goal_{i}.png"))
+        Image.fromarray(p.images[label]).save(run / "obs" / ("goal.png" if i == 1 else f"goal_{i}.png"))
     write_json(run / "goals.json", targets(p))
     limit = t.time_limit_s * NS
     with ExitStack() as stack:
@@ -166,22 +167,22 @@ def rescore(task, run, out):
 def dispatch(args, task, out, sim_id):
     entry = identity(task, sim_id)
     if args.cmd in ("verify", "eval"):
-        p = prepare(task, out, verify=True)
-        if entry["task_sha256"] != p.digest:
-            raise ValueError("Task changed before verification")
-        if args.cmd == "verify":
-            verify(out, p, entry)
-            return
-        if args.verification:
-            report = read(args.verification / "verification.json")
-            check_verify(report, entry)
-            write_json(out / "verification.json", report)
-        else:
-            verify(out, p, entry)
-        run_episode(out, p, dict(entry, role="live"), live=args)
-        result = validate_live(out, entry)
-        write_json(out / "report.json", result)
-        print(result)
+        with prepare(task, out, verify=True) as p:
+            if entry["task_sha256"] != p.digest:
+                raise ValueError("Task changed before verification")
+            if args.cmd == "verify":
+                verify(out, p, entry)
+                return
+            if args.verification:
+                report = read(args.verification / "verification.json")
+                check_verify(report, entry)
+                write_json(out / "verification.json", report)
+            else:
+                verify(out, p, entry)
+            run_episode(out, p, dict(entry, role="live"), live=args)
+            result = validate_live(out, entry)
+            write_json(out / "report.json", result)
+            print(result)
         return
     run = args.run.resolve(strict=True)
     require_match(read(run / "entry.json"), entry)
@@ -200,8 +201,8 @@ def dispatch(args, task, out, sim_id):
         payload = read(run / "trace/decisions.json")
         if payload["schema"] != FORMAT or not payload["requests"]:
             raise ValueError("Missing or invalid decision evidence")
-        p = prepare(task, out, verify=True)
-        run_episode(out, p, dict(entry, role="replay"), requests=payload["requests"])
+        with prepare(task, out, verify=True) as p:
+            run_episode(out, p, dict(entry, role="replay"), requests=payload["requests"])
         files = ("frames.jsonl", "trace/target_costs.json", "score.json")
         matches = {f: digest(run / f) == digest(out / f) for f in files}
         write_json(out / "comparison.json", matches)

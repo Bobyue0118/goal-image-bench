@@ -6,7 +6,9 @@ The folder name and `task.id` must match. Identifiers use lower-case ASCII, digi
 
 Implement `scene.py` with the signature `setup(label: str) -> gib.sdk.Scene`. It is called once per label in manifest order, starting with initial. Construct a fresh scene on each call. Resolve files from the task module's `__file__`. Package all assets locally. Avoid absolute paths, network dependencies, undeclared files and nondeterministic random state.
 
-For each label the verifier compiles the layout, applies the chosen external calibration and renders from robot home. It reads the corresponding `images/<label>.png` and requires equal decoded RGB arrays. Only those PNGs belong in the images directory. The comparison ignores PNG compression and metadata. The image report includes the calibration, pixel digest, changed pixel count and maximum and mean error. The first observation from the actual controller must also equal initial. Exact matching can expose hardware or driver differences. Review differences before regenerating any image.
+For each label the verifier renders the layout at robot home with Newton ViewerRTX and compares it with `images/<label>.png`. Only those PNGs belong in the images directory. The model receives the freshly rendered goals. Resave older images with `gib preview tasks/<id> --save --replace` after inspecting the new preview.
+
+RTX sampling introduces small pixel variations. The verifier requires equal RGB dimensions, whole-frame mean absolute error at most 1.5 and mean absolute error at most 8.0 in every sliding 24×24 window, in 8-bit channel values. The report includes exact equality, calibration, pixel digest, changed pixel count and error statistics. Frame zero must pass the same image check. Robot joints and object poses are checked separately against the initial setup with absolute tolerance 1e-6.
 
 ## Scene data
 

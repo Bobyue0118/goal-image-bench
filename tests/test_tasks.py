@@ -156,6 +156,19 @@ class Contract(unittest.TestCase):
         self.assertFalse(compare(a, b)["match"])
         self.assertFalse(compare(a, b[:2])["match"])
 
+    def test_rtx_noise_and_small_moved_object(self):
+        expected = np.full((160, 240, 3), 100, dtype=np.uint8)
+        sampled = expected + 1
+        report = compare(expected, sampled, rtx=True)
+        self.assertTrue(report["match"])
+        self.assertFalse(report["exact"])
+        self.assertFalse(compare(expected, expected + 2, rtx=True)["match"])
+        sampled[61:73, 90:102] = 190
+        report = compare(expected, sampled, rtx=True)
+        self.assertLess(report["mae"], 1.5)
+        self.assertGreater(report["max_local_mae"], 8)
+        self.assertFalse(report["match"])
+
     def test_cli(self):
         self.assertFalse(parser().parse_args(["eval", "x"]).fast)
         self.assertTrue(parser().parse_args(["eval", "x", "--fast"]).fast)

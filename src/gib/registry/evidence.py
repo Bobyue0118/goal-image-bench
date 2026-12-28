@@ -9,6 +9,7 @@ from gib.validation.scoring import check_reference, difficulty, value
 
 ASTRA = "gpt-6.3-astra"
 PROTOCOL = "gib.deployment.v1"
+RENDERER = "ViewerRTX"
 
 
 def read(path):
@@ -45,7 +46,11 @@ def identity(task, sim_id):
         simulator_sha256=sim_id,
         platform_sha256=platform_id(),
         protocol=PROTOCOL,
-        engines={k: version(k) for k in ("newton", "mujoco-core", "warp-lang")},
+        simulator="newton",
+        renderer=RENDERER,
+        engines={
+            k: version(k) for k in ("newton", "ovrtx", "ovstage", "usd-core", "mujoco-core", "warp-lang")
+        },
         time_limit_s=task.time_limit_s,
     )
 

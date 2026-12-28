@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gib.stations.camera import ASSETS, TABLE_Z, Sensors
+from gib.stations.camera import ASSETS, TABLE_Z
 
 from .cord import check_cords
 from .fabric import material
@@ -33,6 +33,12 @@ def body(folder, name, part):
         f=np.asarray(mesh.faces, "i"),
         n=np.asarray(mesh.vertex_normals, "f"),
     )
+    if "box" in part:
+        arrays.update(
+            v=arrays["v"][arrays["f"]].reshape(-1, 3),
+            f=np.arange(36, dtype="i").reshape(-1, 3),
+            n=np.repeat(np.asarray(mesh.face_normals, "f"), 3, axis=0),
+        )
     identity = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
     meta = dict(
         pose=identity,
@@ -114,7 +120,9 @@ def compile_scene(folder, station, scenes):
     folder.mkdir()
     yam = station == "dual_yam"
     for f in ASSETS.iterdir():
-        if f.name != "scene.json" and (not yam or f.name in ("table.npz", "rig.json")):
+        if f.name != "scene.json" and (
+            not yam or f.name in ("table.npz", "rig.json") or f.name.startswith("oak_")
+        ):
             (folder / f.name).symlink_to(f.resolve())
     data = json.loads((ASSETS / "scene.json").read_text())
     first = scenes["initial"]
@@ -161,5 +169,7 @@ def compile_scene(folder, station, scenes):
 
 
 def renderer(folder, station):
+    from gib.stations.rtx import Sensors
+
     cls = YamView if station == "dual_yam" else FrankaView
     return Sensors(cls(folder, ground_color=0.94))

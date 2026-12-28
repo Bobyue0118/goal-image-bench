@@ -5,7 +5,7 @@ from pathlib import Path
 
 from gib.registry import load
 from gib.registry.branch import digest
-from gib.registry.evidence import ASTRA, PROTOCOL, read, require_match
+from gib.registry.evidence import ASTRA, PROTOCOL, RENDERER, read, require_match
 from gib.validation.scoring import difficulty, value
 
 
@@ -23,6 +23,8 @@ def check_packet(task):
             task_sha256=task.check(),
             station=task.station,
             protocol=PROTOCOL,
+            simulator="newton",
+            renderer=RENDERER,
             simulator_sha256=task.branch["patch_sha256"] if task.branch else base,
             time_limit_s=task.time_limit_s,
         ),

@@ -12,8 +12,10 @@ from simple_rua_envs import yam as arm
 from simple_rua_envs.panda.robot import DEFAULT_GRIPPER
 from yam_arena import constants as c
 
+from gib.registry.evidence import RENDERER
 from gib.runtime import controller, yam
 from gib.stations.camera import ASSETS, TABLE_Z
+from gib.validation.views import compare
 
 
 def robot_spec(p):
@@ -60,7 +62,7 @@ class Episode:
             physics_hz=250,
             camera_hz=30,
             simulator="newton",
-            renderer="SensorCamera",
+            renderer=RENDERER,
             deployment="gib.deployment.v1",
             time_limit_s=t.time_limit_s,
             other_goals=[f"../obs/goal_{i}.png" for i in range(2, len(t.goals) + 1)],
@@ -86,7 +88,7 @@ class Episode:
     def render_sample(self, row):
         world = self.p.sensor.world
         world.place(row["q"], row["poses"])
-        return self.p.sensor.rgb(self.p.cameras["initial"])
+        return self.p.sensor.rgb(self.p.cameras["initial"], settle=row["tick"] == 0)
 
     def evaluate(self, row, seconds):
         frame = dict(
@@ -133,6 +135,8 @@ class Driver(TargetDriver):
             a[..., 2] -= TABLE_Z
             row["public_poses"][k] = a.tolist()
         if not row["tick"]:
+            if not np.allclose(row["q"], self.env.p.sensor.world.meta["home"], atol=1e-6, rtol=0):
+                raise ValueError("Robot differs from the station home configuration")
             for k, pose in self.env.p.layouts["initial"].items():
                 if not np.allclose(poses[k], pose, atol=1e-6, rtol=0):
                     raise ValueError(f"{k} differs from the declared initial state")
@@ -160,16 +164,17 @@ class Driver(TargetDriver):
         return exposure
 
     def evaluate(self, exposure, terminal=False):
-        if self.frame == 0 and not np.array_equal(exposure.rgb, self.spec.start):
+        if self.frame == 0:
             from pathlib import Path
 
             from PIL import Image
 
             from gib.registry import write_json
-            from gib.validation.views import compare
 
             folder = Path(self.env.trace.name).parent
-            Image.fromarray(exposure.rgb).save(folder / "actual_initial.png")
-            write_json(folder / "initial_diff.json", compare(self.spec.start, exposure.rgb))
-            raise ValueError("Actual Newton frame zero differs from submitted initial image")
+            report = compare(self.spec.start, exposure.rgb, rtx=True)
+            write_json(folder / "initial_diff.json", report)
+            if not report["match"]:
+                Image.fromarray(exposure.rgb).save(folder / "actual_initial.png")
+                raise ValueError("Actual Newton frame zero differs from submitted initial image")
         return super().evaluate(exposure, terminal)

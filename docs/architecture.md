@@ -17,7 +17,11 @@ One task folder is the unit of contribution, validation and versioning. A checko
 
 The CLI resolves the task and optional patch before importing the runtime. Scene construction runs in a short-lived Python subprocess with a filtered environment. It writes numerical geometry and label-specific layouts.
 
-Newton's `SolverMuJoCo` runs dynamics on the CPU. SAPIEN supplies the Franka pose and Pinocchio kinematics helpers. Both stations render simulator poses through Newton's `SensorCamera`. Its Warp backend traces camera and shadow rays on CUDA using a bounding volume hierarchy. OptiX and multi-bounce path tracing are disabled. The YAM covers and recessed lettering are visual meshes only. The URDF hulls determine arm collisions.
+Newton's `SolverMuJoCo` runs dynamics on the CPU. SAPIEN supplies the Franka pose and Pinocchio kinematics helpers. The YAM covers and recessed lettering are visual meshes only. The URDF hulls determine arm collisions.
+
+Both stations require Newton `ViewerRTX` in synchronous RealTimePathTracing mode with frame generation disabled. Preview, image verification, references, model observations, recordings and replays all call the same renderer. The external view and both YAM wrist views share one world state and one OVRTX step per exposure. The OpenCV pinhole schema preserves independent focal lengths and the principal point. Each wrist pose follows the simulated gripper and its fixed station mount. The station owns the lighting and white oak texture maps.
+
+Label captures and episode frame zero hold physics fixed for 24 renderer iterations to settle lighting. Only the last image is read. A normal exposure takes one iteration. The renderer identity and runtime versions are recorded with evaluation evidence. A task cannot select a different renderer.
 
 The evaluator supplies the goals in manifest order, then the actual initial camera observation, with public calibration and robot information. It owns the evaluation clock and motions. The model's script interpreter sees its working directory and read-only observations. Scoring receives a separate copy of the state log and goal coordinates through a short-lived process. No author scoring function participates in the online controller.
 

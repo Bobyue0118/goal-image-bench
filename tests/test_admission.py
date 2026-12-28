@@ -9,7 +9,7 @@ from simple_rua.recording.decisions import FORMAT
 
 from gib.registry import create, load, write_json
 from gib.registry.branch import digest
-from gib.registry.evidence import ASTRA, PROTOCOL, read, submission, validate_live
+from gib.registry.evidence import ASTRA, PROTOCOL, RENDERER, read, submission, validate_live
 from gib.registry.release import check_packet, freeze
 
 
@@ -35,6 +35,8 @@ class Admission(unittest.TestCase):
             station=task.station,
             task_sha256=task.check(),
             protocol=PROTOCOL,
+            simulator="newton",
+            renderer=RENDERER,
             time_limit_s=100,
             simulator_sha256=digest(),
             platform_sha256="a" * 64,
@@ -108,6 +110,14 @@ class Admission(unittest.TestCase):
         (self.task.path / "score.py").write_text("changed")
         with self.assertRaises(ValueError):
             check_packet(self.task)
+
+    def test_renderer_is_mandatory(self):
+        packet = submission(self.run, self.verification, self.entry)
+        self.assertEqual(packet["renderer"], "ViewerRTX")
+        for change in ({"renderer": "SensorCamera"}, {"simulator": "other"}):
+            write_json(self.task.path / "submission.json", dict(packet, **change))
+            with self.assertRaisesRegex(ValueError, "Incompatible evidence"):
+                check_packet(self.task)
 
     def test_ineligible(self):
         for progress in [0.4000001, 0.999]:

@@ -1,5 +1,7 @@
 # gib.deployment.v1
 
+**Required simulator and renderer** — Both Franka and dual YAM use Newton + ViewerRTX. This applies to every goal, initial image, external and wrist observation, reference run, evaluation and replay. The platform fixes the rendering pipeline. Missing RTX support is a hard error. Simulation patches cannot override this choice. Submissions must identify `simulator = "newton"` and `renderer = "ViewerRTX"`.
+
 The shared SimpleRUA scheduler inherits the AsPictured clock. Each evaluation has three distinct durations. Host wall time includes computation, launch and transport. Physics advances in 4 ms control ticks with two 2 ms drive updates each. The evaluation clock starts at the initial observation and accounts for response generation, motion and observation dependencies in integer nanoseconds. The model sees elapsed and remaining evaluation time using clock().
 
 A request has a response interval and a serial sequence of tools. A streamed command keeps its original send offset if it precedes response completion. A later send is aligned to the end of that response. The next request waits for both branches. The driver waits for response telemetry when necessary and rejects inconsistent timestamps. Delayed telemetry and host stalls do not become extra action time. A control tick completes before an equal-time exposure. The deadline takes precedence at equality.

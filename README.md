@@ -6,7 +6,7 @@ This checkout starts with empty stations. It includes no benchmark tasks, task g
 
 ## Install
 
-Use a Linux x86-64 workstation with an NVIDIA CUDA GPU, a recent driver, Git, uv and Python 3.12. The current script sandbox uses Linux Landlock and /usr/bin/python3 at version 3.12. Run commands from the repository root.
+Use a Linux x86-64 workstation with an NVIDIA RTX GPU, a compatible driver, Git, uv and Python 3.12. The current script sandbox uses Linux Landlock and /usr/bin/python3 at version 3.12. Run commands from the repository root.
 
 ```sh
 uv sync --frozen
@@ -14,7 +14,7 @@ source .venv/bin/activate
 gib doctor
 ```
 
-The station assets are included. The first preview compiles Warp kernels. Each invocation prints the absolute path of its working directory under `output/`.
+**Newton + ViewerRTX is required for both stations and all cameras.** The lockfile pins the renderer dependencies. A missing RTX runtime stops the run. There is no alternative rendering backend. The first preview can take several minutes to compile Warp kernels and shaders. Each invocation prints the absolute path of its working directory under `output/`.
 
 ## Start with a bare table
 

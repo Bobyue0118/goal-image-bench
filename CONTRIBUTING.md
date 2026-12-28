@@ -1,6 +1,6 @@
 # Submit one task
 
-Use your own GPU and model quota. Start with either station and design the task freely. Keep all changes in one folder under `tasks/`. Each PR has its own scene, assets, images, scoring code, solution and optional Newton patch. The repository builds its task list by scanning folders.
+Use your own RTX GPU and model quota. Both stations require Newton + ViewerRTX, including wrist cameras. Start with either station and design the task freely. Keep all changes in one folder under `tasks/`. Each PR has its own scene, assets, images, scoring code, solution and optional Newton patch. The repository builds its task list by scanning folders.
 
 ## What to include
 

@@ -82,12 +82,16 @@ def main():
         print(create(args.parent / args.id, args.station).resolve())
         return
     if args.cmd == "doctor":
+        from importlib.metadata import version
+
         import newton
         import warp as wp
 
         from gib.registry.branch import digest
+        from gib.stations.rtx import ViewerRTX
 
         print("Python", sys.version.split()[0], "Newton", newton.__version__)
+        print("Renderer", ViewerRTX.__name__, "ovrtx", version("ovrtx"), "ovstage", version("ovstage"))
         print("Newton base", digest())
         print("GPU", wp.get_device("cuda:0").name)
         print("Agent dependencies", "installed" if (Path(sys.prefix) / "agent-site").is_dir() else "missing")
@@ -120,8 +124,8 @@ def main():
             raise ValueError("--replace requires --save")
         from gib.validation.views import prepare
 
-        prepare(task, out, save=args.save, replace=args.replace)
-        print(out / "images")
+        with prepare(task, out, save=args.save, replace=args.replace):
+            print(out / "images")
         return
     from gib.evaluator.flow import dispatch
 
