@@ -1,6 +1,12 @@
-# Watch movement
+# Simplified watch assembly
 
 Assemble a 308 mm teaching model of a Swiss hand-wound movement on an inclined watchmaker’s stand. The stock Franka has 600 seconds and its standard parallel jaws. The challenge is identifying similar compound wheels, seating them in the right order and fitting the parts that hide the lower bearings.
+
+## Real-world asset scale
+
+The `simplified_` prefix identifies an enlarged teaching model. The case measures 308 mm across the circular rim, excluding the mounting lugs and crown. For comparison, the hand-wound [Hamilton Khaki Field Mechanical H69439931](https://www.hamiltonwatch.com/en-us/h69439931-khaki-field-mechanical.html) has a 38 mm case. The teaching model is about 8.1 times that diameter.
+
+The gripping flats on the loose parts are 20–34 mm apart. That spacing lets the Franka’s standard parallel jaws withdraw each arbor from its inclined rest and turn it in the air. A 9 mm square stem and enlarged bores make the winding connection visible in the goal views. The contacts and clearances are designed for this tabletop assembly, so the diameter ratio applies only to the case.
 
 ## Reading the pictures
 
@@ -43,7 +49,7 @@ In offline tests on copies of a successful recording, removing all support conta
 
 A geometric check sampled each pair of tooth profiles at 31 positions across one conjugate pitch at the design centres, with no planar intersection. Scorer tests preserved full credit for advancing the barrel one tooth, conjugate rotations across the train and a quarter turn of the crown. A half-pitch error on the barrel lost the corresponding six points.
 
-Run `gib check tasks/watch_movement` and `gib verify tasks/watch_movement` from the checkout root to reproduce image and motion checks.
+Run `gib check tasks/simplified_watch_assembly` and `gib verify tasks/simplified_watch_assembly` from the checkout root to reproduce image and motion checks.
 
 ## Asset provenance
 
