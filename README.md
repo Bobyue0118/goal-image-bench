@@ -23,7 +23,7 @@ gib new my_task --station dual_yam
 gib preview tasks/my_task
 ```
 
-Choose `--station franka` for a single arm. The new directory contains a manifest, an empty `images/` directory and a `scene.py` that returns an empty scene. Preview works before you have chosen the task or goals.
+Choose `--station franka` for a single Panda arm with the standard 80 mm Franka Hand. The new directory contains a manifest, an empty `images/` directory and a `scene.py` that returns an empty scene. Preview works before you have chosen the task or goals.
 
 ## Run a reviewed task
 

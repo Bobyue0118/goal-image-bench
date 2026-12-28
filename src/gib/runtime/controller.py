@@ -10,7 +10,7 @@ from sapien.wrapper.pinocchio_model import PinocchioModel
 from scipy.interpolate import CubicSpline
 from simple_rua_envs.panda.motion import JOINT_ACCELERATION, JOINT_SPEED, segment_ticks
 from simple_rua_envs.panda.physics import WRIST_LIMIT_N, Physics
-from simple_rua_envs.panda.robot import ARM_DAMPING, PHYSICS_HZ
+from simple_rua_envs.panda.robot import ARM_DAMPING, DEFAULT_GRIPPER, PHYSICS_HZ
 
 from .dynamics import DT, Dynamics
 from .world import ARMATURE
@@ -153,8 +153,8 @@ class Controller(Physics):
         return path, self.arm_velocity_targets(path, [len(path)], self.arm.qpos)
 
     def bind(self, env, gripper):
-        if gripper != "linear140" or not np.isclose(2 * DT * PHYSICS_HZ, 1):
-            raise ValueError("Expected Linear140, 250 Hz control and 500 Hz dynamics")
+        if gripper != DEFAULT_GRIPPER or not np.isclose(2 * DT * PHYSICS_HZ, 1):
+            raise ValueError("Expected the 80 mm Panda Hand, 250 Hz control and 500 Hz dynamics")
         self.arm, self.tcp = env, env.tcp
         self.sim = env.sim
         self.model = m = self.sim.solver.mj_model
@@ -239,7 +239,12 @@ class Controller(Physics):
         names = set()
         wrench = np.empty(6)
         for i, pair in enumerate(self.data.contact.geom):
-            for body in self.model.geom_bodyid[pair[pair >= 0]]:
+            bodies = self.model.geom_bodyid[pair[pair >= 0]]
+            # The stock pads touch on an empty close. Keep their physical
+            # contact but report only contact with something outside the hand.
+            if len(bodies) == 2 and all(body in self.fingers for body in bodies):
+                continue
+            for body in bodies:
                 if body in self.fingers:
                     mujoco.mj_contactForce(self.model, self.data, i, wrench)
                     if wrench[0] > 0:

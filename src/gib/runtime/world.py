@@ -1,4 +1,4 @@
-"""Build a Newton model with an articulated Linear140 and the original convex parts."""
+"""Build a Newton model with the 80 mm Panda Hand and the original convex parts."""
 
 import json
 

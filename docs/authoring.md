@@ -31,7 +31,7 @@ Implement `reference.py` with `actions()` returning an iterable of JSON dictiona
 
 | Station | Public reference motions |
 |---|---|
-| Franka | `move_j(points)` with seven angles, `move_l(points)` with [x,y,z,qw,qx,qy,qz], `move_xyzyaw(points)` with [x,y,z,yaw_degrees], `gripper(width)` with total gap in metres up to 0.14 |
+| Franka | `move_j(points)` with seven angles, `move_l(points)` with [x,y,z,qw,qx,qy,qz], `move_xyzyaw(points)` with [x,y,z,yaw_degrees], `gripper(width)` with total Panda Hand gap in metres from 0 to 0.08 |
 | Dual YAM | `move_j(points)` with synchronized 14-value waypoints, six angles plus normalized opening for left, then six plus opening for right. Opening ranges from 0 closed to 1 open. |
 
 Use radians for joint angles and a list of waypoints for points. Directly setting physical states, moving objects with external forces and changing robot capabilities invalidate a reference. If a full trajectory has no convenient intermediate state, you may also implement `partial_actions()` with the same interface to demonstrate partial credit.

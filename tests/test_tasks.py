@@ -2,9 +2,12 @@ import json
 import os
 import runpy
 import tempfile
+import threading
 import unittest
+import xml.etree.ElementTree as ET
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -116,6 +119,42 @@ class Packages(unittest.TestCase):
 
 
 class Contract(unittest.TestCase):
+    def test_panda_hand(self):
+        import warp as wp
+        from simple_rua_envs.panda.robot import DEFAULT_GRIPPER, GRIPPERS, HOME
+
+        from gib.runtime import controller
+        from gib.runtime.build import compile_scene
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
+        compile_scene(folder, "franka", {"initial": Scene()})
+        with wp.ScopedDevice("cpu"):
+            arm = controller.load(folder)
+            c = controller.Controller(
+                arm, DEFAULT_GRIPPER, SimpleNamespace(send=lambda row: None), None, threading.Event()
+            )
+        hand = arm.rig["robot"]["gripper"]
+        self.assertEqual(hand["type"], DEFAULT_GRIPPER)
+        self.assertEqual(hand["width_limits"], [0, GRIPPERS[DEFAULT_GRIPPER]])
+        self.assertEqual(c.measure()["width"], 0.08)
+        np.testing.assert_allclose(arm.qpos, HOME)
+        np.testing.assert_allclose(c.model.jnt_range[7:9], [[0, 0.04]] * 2)
+        limits = ET.parse(folder / "planner.urdf").findall("./joint[@type='prismatic']/limit")
+        self.assertEqual([float(x.get("upper")) for x in limits], [0.04, 0.04])
+        for width in (-0.001, 0.080001, 0.14):
+            with self.assertRaisesRegex(ValueError, "gap"):
+                c.validate_actions([dict(tool="gripper", width=width)])
+        for width in (0, 0.032, 0.08):
+            c.submit("gripper", {"width": width})
+            with c.lock:
+                for _ in range(250):
+                    c.advance()
+                    if c.job is None:
+                        break
+            self.assertIsNone(c.job)
+            np.testing.assert_allclose(arm.qpos[7:], width / 2, atol=1e-5)
+            self.assertFalse(c.touching())
+
     def test_yam_gripper_materials_preserve_triangles(self):
         import newton as nt
         from yam_arena import YAM_URDF

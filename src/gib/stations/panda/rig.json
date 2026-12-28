@@ -33,22 +33,22 @@
       ]
     ],
     "gripper": {
-      "type": "linear140",
+      "type": "panda80",
       "width_limits": [
         0,
-        0.14
+        0.08
       ],
-      "finger_thickness": 0.01,
-      "palm_width": 0.178,
+      "finger_thickness": 0.0152,
+      "palm_width": 0.205,
       "tcp": {
-        "definition": "xyz tracks the TCP fixed to the hand. With symmetric opening along local \u00b1y, it is midway between the centers of the two inner pad faces.",
+        "definition": "xyz tracks the Panda Hand TCP, 0.1034 m along hand +z. Fingers open symmetrically along local \u00b1y. The pad collision centres are 0.00025 m farther along +z.",
         "pad_face_size_m": [
-          0.018,
-          0.018
+          0.0175,
+          0.0185
         ],
         "top_down": "With local +z straight down, fingertip clearance is TCP z minus table_touch_z_m. This geometric reference is below the minimum Cartesian target z.",
-        "table_touch_z_m": 0.009,
-        "clearance_at_min_z_m": 0.003
+        "table_touch_z_m": 0.0095,
+        "clearance_at_min_z_m": 0.0025
       }
     },
     "workspace": {
