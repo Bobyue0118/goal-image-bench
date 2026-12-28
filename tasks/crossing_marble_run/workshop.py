@@ -167,7 +167,7 @@ class Piece:
             name,
             mesh,
             xyz=np.asarray(pos[:3]) * 0.001,
-            xyzw=Rotation.from_euler("z", pos[3], degrees=True).as_quat(),
+            xyzw=Rotation.from_euler("zy", [pos[3], pos[4] if len(pos) > 4 else 0], degrees=True).as_quat(),
             mass=mass,
             friction=0.62,
             fixed=fixed,
