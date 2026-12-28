@@ -6,3 +6,6 @@ time_limit_s = 900
 
 [images]
 goals = ["centering", "crossing", "profile"]
+
+[submission]
+evaluation = "261228-164239-keystone_bridge-eval-codex-20d6ae64fe34"
