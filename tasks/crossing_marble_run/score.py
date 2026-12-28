@@ -80,10 +80,7 @@ def score(record, goals):
             return 0.0
         choices = [marks]
         if target in TRESTLES:
-            centre = [0, 0, z / 2]
-            choices.extend(
-                (marks - centre) * sign + centre for sign in [(1, -1, -1), (-1, 1, -1), (-1, -1, 1)]
-            )
+            choices.append(marks * (-1, -1, 1))
         err = min(np.linalg.norm(actual - world(goal[target], m), axis=-1).max() for m in choices)
         return float(np.clip((18 - err) / 13, 0, 1))
 
@@ -94,11 +91,29 @@ def score(record, goals):
         x, y, z = Rotation.from_quat(receiver[3:]).inv().apply(nose - 1000 * np.asarray(receiver[:3])).T
         return x.max() <= -52.5 and x.min() >= -66 and z.min() > 4.5 and z.max() < 21.5 and abs(y.mean()) <= 4
 
+    def keyed(trestle, deck, centre):
+        # The top of the rib must enter the 24 mm wide, 8 mm deep groove.
+        tip = list(product((-8, 8), (-22, 22), (105,)))
+        fit = 1.0
+        for row, _ in tail:
+            p = row[deck]
+            top = world(row[trestle], tip) - 1000 * np.asarray(p[:3])
+            x, y, z = Rotation.from_quat(p[3:]).inv().apply(top).T
+            clearance = min(12 - abs(x - centre).max(), 8 - z.max())
+            # The groove is open at both ends. Allow partial overlap there.
+            overlap = 1 - max(0, abs(y).max() - 28) / 44
+            fit = min(fit, overlap, (z.min() - 0.5) / 6, 1 + clearance / 0.5)
+        return max(0.0, fit)
+
     def frame_points(left, right):
         west = seat(left, "west", "world")
         east = seat(right, "east", "world")
         launch = min(west, seat("launch_lane", "launch_lane", "world", left))
         bridge = min(east, seat("bridge", "bridge", "world", right))
+        if launch:
+            launch = min(launch, keyed(left, "launch_lane", -38))
+        if bridge:
+            bridge = min(bridge, keyed(right, "bridge", 46))
         joined = min(launch, bridge) if all(splice(row) for row, _ in tail) else 0.0
         return dict(trestles=4 * (west + east), launch=8 * launch, bridge=8 * bridge, tenon=8 * joined)
 

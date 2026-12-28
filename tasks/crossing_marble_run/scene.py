@@ -45,6 +45,7 @@ def trestle(scene, i, pos):
     p = Piece()
     for z in (6, 92):
         p.block((48, 56, 12), (0, 0, z), JADE, 2.0)
+    p.block((16, 44, 7), (0, 0, 101.5), MAPLE, 0.85)
     for s in (-1, 1):
         p.block((16, 56, 74), (s * 15, 0, 49), CHERRY)
         for side in (-28, 28):
@@ -62,20 +63,26 @@ def straight(scene, name, pos):
             for t in (0.12, 0.88):
                 p.screw(a + (b - a) * t, side, h1 + (h2 - h1) * t + 8, 2.6)
 
+    def deck(a, b, h1, h2, seat):
+        # A through dado exposes the fit on both sides of the track.
+        lane(a, b, h1, h2, 8)
+        for x0, x1 in [(a, seat - 12), (seat + 12, b)]:
+            p.block((x1 - x0, 56, 8), ((x0 + x1) / 2, 0, 4), CHERRY, 0.8)
+
     if name == "return_lane":
         lane(-95, 101, 47, 16, 0)
     elif name == "catcher":
         lane(-61, 54, 21.6, 5, 0, 28)
         p.block((10, 56, 39), (59, 0, 19.5), ORANGE, 2.3)
     elif name == "launch_lane":
-        lane(-84, 80, 66, 39, 0)
+        deck(-84, 80, 66, 39, -38)
         p.block((8, 56, 92), (-88, 0, 46), ORANGE, 2.5)
         p.block((16, 54, 10), (88, 0, 13), JADE, 1.1)
     elif name == "bridge":
         # Two projecting lips form the mortise for the other half's tenon.
         p.channel(lambda t, y, h: (-72 + 19 * t, y, h), 36, 33, 21)
         p.block((19, 56, 5), (-62.5, 0, 2.5), MAPLE, 0.9)
-        lane(-53, 74, 33, 14, 0)
+        deck(-53, 74, 33, 14, 46)
     mass = dict(return_lane=0.155, catcher=0.075, launch_lane=0.178, bridge=0.115)
     p.add(scene, name, pos, mass[name])
 
@@ -157,7 +164,7 @@ def setup(label):
         scene = Scene(camera=Camera((0.20, -0.74, 0.61), (0.018, -0.038, 0.052), fx=1710, fy=1710))
     elif label == "launch":
         p["marble"] = (-128, Y, 176.2)
-        scene = Scene(camera=Camera((-0.099, -0.81, 0.705), (0.031, -0.043, 0.084), fx=2200, fy=2200))
+        scene = Scene(camera=Camera((-0.135, -0.79, 0.575), (0.037, -0.03, 0.074), fx=2200, fy=2200))
     else:
         scene = Scene(
             camera=Camera((0.046, 0.057, 0.95), (0.035, -0.023, 0.063), up=(0, 1, 0), fx=1680, fy=1680)
