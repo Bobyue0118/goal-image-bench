@@ -15,7 +15,7 @@ def decide(home, request):
         brain = home / ".gemini/antigravity-cli/brain"
         path = Path(call["args"].get("Path", ""))
         opening = home.parent.parent / "obs"
-        allowed = path.parent == opening and path.name in ("goal.png", "goal_side.png", "start.png")
+        allowed = path.parent == opening and re.fullmatch(r"(?:goal(?:_[1-9]\d*)?|start)\.png", path.name)
         if path.is_relative_to(brain):
             pattern = re.escape(request["conversationId"]) + r"/\.system_generated/steps/\d+/media_\d+\.png"
             allowed = re.fullmatch(pattern, path.relative_to(brain).as_posix())

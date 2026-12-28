@@ -23,18 +23,13 @@ class Opening:
     robot: dict
     tools: tuple[str, ...]
     initial: dict
-    goal_path: str | None
+    goals: tuple[dict, ...] = ()
     prefer_single: bool = True
-    goal_side_path: str | None = None
-    other_goals: tuple[str, ...] = ()
 
     @property
     def images(self) -> tuple[str, ...]:
         """Paths relative to work, in presentation order."""
-        goal = (self.goal_path,) if self.goal_path else ()
-        if self.goal_side_path:
-            goal += (self.goal_side_path,)
-        return (*goal, *self.other_goals, self.initial["image_path"])
+        return (*(g["image_path"] for g in self.goals), self.initial["image_path"])
 
     def prompt(self, *, attachments=False) -> str:
         preference = "Prefer one primitive at a time. " if self.prefer_single else ""
@@ -55,16 +50,8 @@ class Opening:
         task = ["## Task Specification"]
         if self.instruction:
             task.append(self.instruction)
-        if self.goal_path:
-            label = "Goal image (first attachment)" if attachments else "Goal image"
-            task.append(f"{label}: {self.goal_path}")
-        if self.goal_side_path:
-            label = "Side view of the same goal (second attachment)" if attachments else "Side view of the same goal"
-            task.append(f"{label}: {self.goal_side_path}")
-            task.append("This image shows the final configuration from another camera. "
-                        "The overhead calibration applies only to the overhead view.")
-        for i, path in enumerate(self.other_goals, start=2):
-            task.append(f"Additional goal image {i}: {path}")
+        for goal in self.goals:
+            task.append(f'Goal image {goal["index"]} ({goal["label"]}) at {goal["image_path"]}')
         current = "Current camera image (last attachment)" if attachments else "Current camera image"
         return "\n\n".join([
             rules, "\n".join(task),

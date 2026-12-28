@@ -305,7 +305,7 @@ class Contract(unittest.TestCase):
         self.assertFalse(parser().parse_args(["eval", "x"]).fast)
         self.assertTrue(parser().parse_args(["eval", "x", "--fast"]).fast)
         self.assertEqual(
-            Opening("", {}, (), {"image_path": "start"}, "g1", other_goals=("g2", "g3")).images,
+            Opening("", {}, (), {"image_path": "start"}, tuple(dict(image_path=f"g{i}") for i in range(1, 4))).images,
             ("g1", "g2", "g3", "start"),
         )
 

@@ -22,31 +22,52 @@ KINEMATICS = ("solve_fk", "solve_ik")
 
 
 @dataclass(frozen=True)
+class Goal:
+    label: str
+    image: "ndarray"
+    calibration: dict
+
+    def public(self, index):
+        name = "goal.png" if index == 1 else f"goal_{index}.png"
+        return dict(index=index, label=self.label, image_path=f"../obs/{name}", camera=self.calibration)
+
+
+@dataclass(frozen=True)
 class TaskSpec:
     task_id: str
     instruction: str | None
     robot: str | dict                # Public, fixed coordinates, limits and conventions
     start: "ndarray"                 # RGB uint8 H x W x 3, immutable once published
     fps: int
-    goal: "ndarray | None" = None
+    goals: tuple[Goal, ...] = ()
     tools: tuple[str, ...] = (*MOTIONS, "solve_ik")
     policy: str | None = None        # Optional scripted baseline, module:function
     metadata: dict = field(default_factory=dict)  # Recording only
-    goal_side: "ndarray | None" = None  # Another camera on the same target layout
+
+    def goal_list(self):
+        return tuple(goal.public(i) for i, goal in enumerate(self.goals, 1))
+
+    def goal_at(self, index=None, label=None):
+        if index is not None and label is not None:
+            raise ValueError("Choose either index or label")
+        if label is None and index is None:
+            index = 1
+        for goal in self.goal_list():
+            if (type(index) is int and index == goal["index"]) or label == goal["label"]:
+                return goal
+        raise ValueError("Unknown goal index or label")
 
     def __post_init__(self):
         if not self.task_id or not isinstance(self.fps, int) or self.fps <= 0:
             raise ValueError("Expected task_id and a positive fps")
-        if not (self.instruction or "").strip() and self.goal is None:
+        if not (self.instruction or "").strip() and not self.goals:
             raise ValueError("Expected an instruction or a goal image")
         unknown = set(self.tools) - {*MOTIONS, *KINEMATICS}
         if unknown:
             raise ValueError(f"Unsupported robot tools: {sorted(unknown)}")
-        if self.goal_side is not None and self.goal is None:
-            raise ValueError("A second goal view requires a primary goal image")
-        images = (self.start,) if self.goal is None else (self.start, self.goal)
-        if self.goal_side is not None:
-            images += (self.goal_side,)
+        if len({g.label for g in self.goals}) != len(self.goals):
+            raise ValueError("Duplicate goal label")
+        images = (self.start, *(g.image for g in self.goals))
         for image in images:
             if image.ndim != 3 or image.shape[2] != 3 or image.dtype.name != "uint8" or not image.size:
                 raise ValueError("Expected a nonempty uint8 RGB image")

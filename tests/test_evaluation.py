@@ -26,7 +26,7 @@ class EvaluationTests(unittest.TestCase):
         for name in ("work", "obs", "trace", "tmp", "home"):
             (self.out/name).mkdir()
         self.opening = Opening("Check the robot", {}, ("get_robot_spec",),
-                               {"image_path": "../obs/start.png"}, None)
+                               {"image_path": "../obs/start.png"})
         (self.out/"obs/start.png").write_bytes(b"fixture")
 
     def new(self, name="codex"):
@@ -197,7 +197,7 @@ class EvaluationTests(unittest.TestCase):
                 source.after(data["id"], at)
                 sends.append((at, ev.requests()[0].end_ns))
 
-        spec = SimpleNamespace(metadata={"host_timing":2}, fps=30, tools=(), goal=None, get_robot_spec=dict)
+        spec = SimpleNamespace(metadata={"host_timing":2}, fps=30, tools=(), goals=(), get_robot_spec=dict)
         env = dict(HOME=str(self.out/"home"), CODEX_HOME=str(self.out/"home"), TMPDIR=str(self.out/"tmp"),
                    PATH=os.environ["PATH"], NO_PROXY="127.0.0.1,localhost", HTTPS_PROXY="http://127.0.0.1:1",
                    HTTP_PROXY="http://127.0.0.1:1", OPENBLAS_NUM_THREADS="1")

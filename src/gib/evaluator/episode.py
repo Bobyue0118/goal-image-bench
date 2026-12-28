@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import mujoco
 import numpy as np
 import warp as wp
-from simple_rua.environment import Evaluation, TaskSpec
+from simple_rua.environment import Evaluation, Goal, TaskSpec
 from simple_rua.recording.driver import TargetDriver
 from simple_rua_envs import yam as arm
 from simple_rua_envs.panda.robot import DEFAULT_GRIPPER
@@ -65,7 +65,6 @@ class Episode:
             renderer=RENDERER,
             deployment="gib.deployment.v1",
             time_limit_s=t.time_limit_s,
-            other_goals=[f"../obs/goal_{i}.png" for i in range(2, len(t.goals) + 1)],
         )
         tools = dict(tools=("move_j", "solve_ik")) if self.yam else {}
         self.spec = TaskSpec(
@@ -74,7 +73,7 @@ class Episode:
             robot_spec(prepared),
             prepared.images["initial"],
             30,
-            prepared.images[t.goals[0]],
+            tuple(Goal(k, prepared.images[k], prepared.cameras[k]) for k in t.goals),
             metadata=meta,
             **tools,
         )

@@ -11,8 +11,7 @@ from .base import Harness, Launch, Opening
 
 def codex_command(out, spec, tools, initial, model=None, effort=None):
     opening = Opening(spec.instruction, spec.get_robot_spec(), tuple(sorted(tools)), initial,
-                      "../obs/goal.png" if spec.goal is not None else None,
-                      goal_side_path="../obs/goal_side.png" if spec.goal_side is not None else None)
+                      spec.goal_list())
     return codex_argv(out, opening, model, effort)
 
 

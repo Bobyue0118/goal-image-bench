@@ -4,7 +4,6 @@ import math
 import shutil
 from contextlib import ExitStack
 
-from PIL import Image
 from simple_rua.recording.decisions import FORMAT, Decisions
 
 from gib.registry import write_json
@@ -73,12 +72,13 @@ def run_episode(run, p, entry, *, requests=None, live=None):
     for name in ("obs", "work", "video", "trace"):
         (run / name).mkdir(mode=0o700)
     trace = run / "trace"
-    for i, label in enumerate(t.goals, 1):
-        Image.fromarray(p.images[label]).save(run / "obs" / ("goal.png" if i == 1 else f"goal_{i}.png"))
     write_json(run / "goals.json", targets(p))
     limit = t.time_limit_s * NS
     with ExitStack() as stack:
         env = Episode(p, stack.enter_context((run / "frames.jsonl").open("x")))
+        from simple_rua.runner import save_images
+
+        save_images(env.spec, run / "obs", keys=("goal",))
         harness = evidence = model = effort = None
         lookahead = False
         if live is not None:

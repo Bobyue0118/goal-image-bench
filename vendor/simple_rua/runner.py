@@ -43,14 +43,11 @@ def new_folder(output, label):
 
 def save_images(spec, dest, keys=("start", "goal")):
     from PIL import Image
-    if "goal" in keys and spec.goal_side is not None:
-        keys = (*keys, "goal_side")
-    for key in keys:
-        image = getattr(spec, key)
-        if image is not None:
-            path = dest / f"{key}.png"
-            Image.fromarray(image).save(path)
-            print(path, flush=True)
+    if "start" in keys:
+        Image.fromarray(spec.start).save(dest / "start.png")
+    if "goal" in keys:
+        for goal, public in zip(spec.goals, spec.goal_list(), strict=True):
+            Image.fromarray(goal.image).save(dest / Path(public["image_path"]).name)
 
 
 def collect(proc, trace, agent, log, harness=None, host_timing=False):
@@ -160,7 +157,7 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
     invocation = dict(format=3, agent=agent, model=model, effort=effort, start_ns=time.time_ns(),
                       environment=f"{type(env).__module__}:{type(env).__qualname__}", task=spec.task_id,
                       instruction=spec.instruction or "", robot=spec.get_robot_spec(), tools=sorted(bridge.allowed),
-                      goal=spec.goal is not None, goal_side=spec.goal_side is not None, metadata=spec.metadata)
+                      goal=bool(spec.goals), goals=spec.goal_list(), metadata=spec.metadata)
     with (trace / "session.jsonl").open("x") as events, (trace / "stderr.log").open("x") as err, \
             Recorder(out, spec) as recorder, ThreadPoolExecutor(1) as pool, termination(stop) as signals, \
             bridge.serve() as server, host.steady_timers(spec.fps):
@@ -178,9 +175,7 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
                     proc_stdin = subprocess.DEVNULL
                     if harness is not None:
                         opening = Opening(invocation["instruction"], invocation["robot"], tuple(invocation["tools"]),
-                                          initial, "../obs/goal.png" if invocation["goal"] else None,
-                                          goal_side_path="../obs/goal_side.png" if invocation["goal_side"] else None,
-                                          other_goals=tuple(spec.metadata.get("other_goals", ())))
+                                          initial, invocation["goals"])
                         launch = getattr(harness, "evaluation", harness).prepare(opening)
                         if spec.metadata.get("host_timing", 0) >= 2:
                             launch = harness.instrument(launch)

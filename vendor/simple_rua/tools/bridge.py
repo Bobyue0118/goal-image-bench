@@ -42,7 +42,7 @@ class Bridge:
         self.run_command = partial(sandbox.run, root)
         if callable(getattr(env, "validate_actions", None)):
             self.allowed.add("execute")
-        if env.spec.goal is not None:
+        if env.spec.goals:
             self.allowed.add("observe_goal")
         if shell:
             self.allowed.add("run")
@@ -165,7 +165,8 @@ class Bridge:
             self.log("view", id=key, image=name)
             return dict(image="trace/" + name)
         if tool == "observe_goal":
-            return dict(image="obs/goal.png", data=dict(image_path="../obs/goal.png"))
+            goal = self.env.spec.goal_at(**args)
+            return dict(image=goal["image_path"].removeprefix("../"), data=goal)
         if tool == "observe":
             return self.observe(key)
         if tool in MOTIONS:

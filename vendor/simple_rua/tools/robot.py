@@ -50,9 +50,9 @@ def create_server(root, tools):
         """Get a fresh camera image, its relative image_path and matching robot state."""
         return observation("observe")
 
-    def observe_goal() -> CallToolResult:
-        """Review the fixed goal image and its relative image_path."""
-        return observation("observe_goal")
+    def observe_goal(index: int | None = None, label: str | None = None) -> CallToolResult:
+        """Review one fixed goal with calibration by 1-based index (default 1) or unique label."""
+        return observation("observe_goal", index=index, label=label)
 
     def get_robot_spec() -> dict:
         """Read fixed robot specifications, coordinate conventions and limits."""
