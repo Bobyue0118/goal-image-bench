@@ -150,19 +150,18 @@ def setup(label):
     p = GOAL.copy()
     if label == "initial":
         p = START.copy()
-        view = ((0, -0.43, 0.793), (0.021, -0.054, 0.042), 1290)
+        scene = Scene(camera=None)
     elif label == "threaded":
         for k in ("launch_lane", "bridge", "marble", "catcher"):
             p[k] = START[k]
-        view = ((0.20, -0.74, 0.61), (0.018, -0.038, 0.052), 1710)
+        scene = Scene(camera=Camera((0.20, -0.74, 0.61), (0.018, -0.038, 0.052), fx=1710, fy=1710))
     elif label == "launch":
         p["marble"] = (-128, Y, 176.2)
-        view = ((-0.099, -0.81, 0.705), (0.031, -0.043, 0.084), 2200)
+        scene = Scene(camera=Camera((-0.099, -0.81, 0.705), (0.031, -0.043, 0.084), fx=2200, fy=2200))
     else:
-        view = ((0.046, 0.057, 0.95), (0.035, -0.023, 0.063), 1680)
-    eye, target, f = view
-    up = (0, 1, 0) if label == "catch" else (0, 0, 1)
-    scene = Scene(camera=Camera(eye, target, up=up, fx=f, fy=f))
+        scene = Scene(
+            camera=Camera((0.046, 0.057, 0.95), (0.035, -0.023, 0.063), up=(0, 1, 0), fx=1680, fy=1680)
+        )
     portal(scene)
     for name in ["return_lane", "catcher", "launch_lane", "bridge"]:
         straight(scene, name, p[name])

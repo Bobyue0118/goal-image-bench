@@ -1,6 +1,6 @@
 # Crossing marble run
 
-Build a wooden run that crosses itself. In `threaded` the diagonal return already passes through the green portal. This view shows both elevations of the hairpin and the bare trestles before the bridge hides them. In `launch` the striped ball is just starting down the high lane. In `catch` it has rolled over the bridge, around the hairpin and back under its starting route to the orange stop. The overhead view reveals the end of the run, which the bridge obscures in the live external view. The left wrist camera shows the ball in the catcher when the arms return home.
+Build a wooden run that crosses itself. The initial scene and every live observation use the stock dual YAM station camera and both wrist feeds. The three goal images use separate external views. In `threaded` the diagonal return already passes through the green portal. This view shows both elevations of the hairpin and the bare trestles before the bridge hides them. In `launch` the striped ball is just starting down the high lane. In `catch` it has rolled over the bridge, around the hairpin and back under its starting route to the orange stop. The overhead view reveals the end of the run, which the bridge partly hides in the live external view. The left wrist camera shows the ball in the catcher when the arms return home.
 
 ## Assembly
 
