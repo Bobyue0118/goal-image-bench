@@ -219,6 +219,7 @@ class YamMotion(Physics):
         self.sim.q[:16] = 0.5 * (self.sim.q[:16] + self.target)
         self.sim.step()
         self.sim.q[:16] = self.target
+        self._before_solve = self._capture()
         self.sim.step()
         self.tick += 1
         if not job or elapsed < job["ends"][job["index"]]:
@@ -293,7 +294,4 @@ class YamController(RecordEndpoint, YamMotion):
         meta, arrays = endpoint
         if self.job is not None or meta["job"] is not None:
             raise ValueError("Cannot speculate through an active YAM motion")
-        self.tick, self.step = meta["tick"], meta["step"]
-        self.restore(meta, arrays)
-        self.prior_ticks -= self.tick
-        self.sent_path = None
+        self._rewind_idle(meta, arrays)

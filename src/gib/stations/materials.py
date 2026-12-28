@@ -98,7 +98,7 @@ def tabletop(stage, world):
                 tex.CreateOutput("r", types.Float)
                 surface.GetInput(name).ConnectToSource(tex.ConnectableAPI(), "r")
         return
-    raise ValueError("ViewerRTX did not bind the station tabletop")
+    raise ValueError("USD export did not bind the station tabletop")
 
 
 def lighting(stage):

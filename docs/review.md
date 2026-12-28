@@ -28,4 +28,4 @@ python -m unittest discover -s tests
 SIMPLE_RUA_CODEX_FIXTURE=1 python -m unittest discover -s tests
 ```
 
-The optional fixture uses an installed Codex CLI with a loopback server and an isolated home. It does not contact a paid provider. It exercises actual MCP transport and telemetry. GPU verification remains a separate step. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.
+The optional fixture uses an installed Codex CLI with a loopback server and an isolated home. It does not contact a paid provider. It exercises actual MCP transport and telemetry. For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates the camera projection, rope and cloth in the first frame after a rewind. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.

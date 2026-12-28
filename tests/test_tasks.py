@@ -119,6 +119,35 @@ class Packages(unittest.TestCase):
 
 
 class Contract(unittest.TestCase):
+    def test_glass_and_attached_meshes(self):
+        import trimesh
+
+        from gib.runtime.build import asset_id, body
+
+        scene = Scene()
+        jar = trimesh.creation.cylinder(radius=0.024, height=0.06)
+        scene.mesh("jar", jar, xyz=(0, 0, 0.03), mass=0.1, glass_ior=1.49, roughness=0.04)
+        part = scene.objects["jar"]
+        before = asset_id(part)
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = body(Path(tmp), "jar", part)
+            scene.visual("jar", trimesh.creation.icosphere(radius=0.01), color=(0.6, 0.1, 0.0))
+            filled = body(Path(tmp), "jar", part)
+            with np.load(Path(tmp) / "jar.npz") as arrays:
+                for meta in filled["visual"]:
+                    self.assertLess(arrays[meta["faces"]].max(), len(arrays[meta["vertices"]]))
+        for key in ("mass", "com", "inertia", "collision", "pose"):
+            self.assertEqual(bare[key], filled[key])
+        glass, content = filled["visual"]
+        self.assertEqual(glass["glass_ior"], 1.49)
+        self.assertNotIn("glass_ior", content)
+        self.assertNotEqual(before, asset_id(part))
+        with self.assertRaises(ValueError):
+            scene.visual("missing", jar)
+        for invalid in (1.0, float("nan")):
+            with self.assertRaisesRegex(ValueError, "Glass requires"):
+                body(None, "jar", dict(part, glass_ior=invalid))
+
     def test_panda_hand(self):
         import warp as wp
         from simple_rua_envs.panda.robot import DEFAULT_GRIPPER, GRIPPERS, HOME
@@ -154,6 +183,49 @@ class Contract(unittest.TestCase):
             self.assertIsNone(c.job)
             np.testing.assert_allclose(arm.qpos[7:], width / 2, atol=1e-5)
             self.assertFalse(c.touching())
+
+    def test_yam_rewind_during_cloth_freefall(self):
+        from gib.runtime import yam
+        from gib.runtime.build import compile_scene
+
+        scene = Scene()
+        nodes = [[x, y, 0.06] for x in (-0.02, 0.02) for y in (-0.02, 0.02)]
+        scene.cloth("square", nodes, [[0, 2, 3], [0, 3, 1]])
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
+        compile_scene(folder, "dual_yam", {"initial": scene, "goal": scene})
+        c = yam.YamController(
+            yam.load(folder), "yam", SimpleNamespace(send=lambda row: None), None, threading.Event()
+        )
+
+        def particles():
+            return np.stack([c.sim.a.particle_q.numpy(), c.sim.a.particle_qd.numpy()])
+
+        c.advance()
+        endpoint = c.snapshot()["endpoint"]
+        before = particles()
+        c.advance()
+        after = particles()
+        self.assertFalse(np.array_equal(before, after))
+        bad = endpoint[1].copy()
+        del bad["particle_qd"]
+        with self.assertRaisesRegex(ValueError, "particle_qd"):
+            c.rewind((endpoint[0], bad))
+        self.assertEqual(c.tick, 2)
+        np.testing.assert_array_equal(particles(), after)
+
+        for _ in range(32):
+            c.advance()
+        self.assertGreater(c.data.ncon, 0)
+        c.sim.a.particle_f.numpy()[0, 0] = 1
+        c.sim.b.body_f.numpy()[0, 0] = 1
+        c.sim.control.joint_f.numpy()[0] = 1
+        c.rewind(endpoint)
+        self.assertEqual(c.data.ncon, 0)
+        np.testing.assert_array_equal(particles(), before)
+        for name, array in c.snapshot()["endpoint"][1].items():
+            np.testing.assert_array_equal(array, endpoint[1][name], err_msg=name)
+        c.advance()
+        np.testing.assert_array_equal(particles(), after)
 
     def test_yam_gripper_materials_preserve_triangles(self):
         import newton as nt

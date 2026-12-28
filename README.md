@@ -37,7 +37,7 @@ What can you show a robot in a picture that it still struggles to do? Start with
 | `franka` | One Franka Panda with an 80 mm Panda Hand | External view |
 | `dual_yam` | Two I2RT YAM arms | External view and two fixed wrist cameras |
 
-Both stations use **Newton** for physics and **ViewerRTX** for rendering. You can set the external camera for each view and work with rigid objects, ropes and cloth. If your task needs different rope or cloth dynamics, you can include a [task-specific Newton patch](docs/architecture.md#a-task-specific-newton-patch).
+Both stations use **Newton** for physics and **Isaac Sim RTX** for rendering. You can set the external camera for each view and work with rigid objects, ropes and cloth. If your task needs different rope or cloth dynamics, you can include a [task-specific Newton patch](docs/architecture.md#a-task-specific-newton-patch).
 
 ### What qualifies?
 
@@ -47,12 +47,16 @@ Both stations use **Newton** for physics and **ViewerRTX** for rendering. You ca
 
 ### Get started
 
-Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. If you plan to submit a task, clone your fork. Preview and verification require no model account.
+Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. The renderer runs in a separate Python 3.11 environment. See [renderer setup](CONTRIBUTING.md#renderer-setup) for the NVIDIA license step or to reuse an existing installation. If you plan to submit a task, clone your fork. Preview and verification require no model account.
 
 ```bash
 git clone https://github.com/ru-arcl/goal-image-bench.git
 cd goal-image-bench
 uv sync --frozen
+uv venv --python 3.11 .venv-isaac
+uv pip install --python .venv-isaac/bin/python --extra-index-url https://pypi.nvidia.com \
+  'isaacsim[all,extscache]==5.0.0.0'
+uv pip install --python .venv-isaac/bin/python 'warp-lang==1.8.1'
 source .venv/bin/activate
 gib doctor
 gib new my_task --station dual_yam

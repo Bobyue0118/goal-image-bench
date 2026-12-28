@@ -80,10 +80,32 @@ class Lookahead:
             frame = d.snapshot(shot, self.steps)
             self.steps = []
             self.frames.append(frame)
+            if d.render_on_commit:
+                # An opaque temporal renderer must never see an unconfirmed sample.
+                self.counted += 1
+                return
             self.rendering = d.renderer.submit(self._stage, frame)
-            # Keep original pixels for camera delivery, not the entire RGB stream.
-            if len(self.frames) > d.recent.maxlen:
-                self.frames[-d.recent.maxlen - 1].rgb = None
+            # One spare image lets a one-frame cut retain every original delivery packet.
+            capacity = d.recent.maxlen + int(bool(d.render_history.maxlen))
+            if len(self.frames) > capacity:
+                self.frames[-capacity - 1].rgb = None
+
+    def _restore_renderer(self):
+        """Rebuild temporal filters from valid exposures in camera order."""
+        d = self.driver
+        d.env.reset_render_history()
+        history = d.render_history.copy()
+        # If an observation was evicted, regenerate the delivery tail after
+        # warmup. Its new video must come from the same RGB as the observation.
+        tail = self.frames[-d.recent.maxlen:]
+        redo = len(tail) if any(f.rgb is None for f in tail) else 0
+        stop = len(self.frames) - redo
+        for frame in self.frames[max(0, stop - history.maxlen):stop]:
+            history.append(frame.row)
+        for row in history:
+            d.env.render_sample(row)
+        for frame in self.frames[stop:]:
+            self._stage(frame)
 
     def resolve(self, end):
         """Commit a prefix once. Only the gap after the last good snapshot needs replay."""
@@ -96,9 +118,10 @@ class Lookahead:
             keep -= 1
         discarded = len(self.frames) - keep
         if discarded:
-            # No speculative packets have been muxed. Sever prediction across the cut.
-            d.recorder.restart_encoder()
             del self.frames[keep:]
+            if not d.render_on_commit:
+                # Sever video prediction across the cut before staging replacements.
+                d.recorder.restart_encoder()
         rollback = self.now > end
         if rollback:
             checkpoint = self.frames[-1].row["endpoint"] if keep else self.initial
@@ -107,13 +130,19 @@ class Lookahead:
                 d.steps = []
         else:
             d.steps = self.steps
+        if discarded and d.render_history.maxlen:
+            d.renderer.submit(self._restore_renderer).result()
         d.commit_ticks(d.physics.tick - self.tick)
         for i, frame in enumerate(self.frames):
             d.now = frame.target_ns
-            if frame.rgb is None and i >= keep - d.recent.maxlen:
+            if d.render_on_commit:
+                d.render(frame)
+            elif frame.rgb is None and i >= keep - d.recent.maxlen:
                 # A deep rollback evicted this observation. Never send a lossy video decode.
                 frame.rgb = d.env.render_sample(frame.row)
             d.recorder.append(d.evaluate(frame), d.bridge.publish, staged=frame.packet)
+            # The recorder and recent observations now own any necessary pixels.
+            frame.rgb = None
         self.frames.clear()
         self.initial = None
         if not rollback:

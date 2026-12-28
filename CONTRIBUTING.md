@@ -1,6 +1,6 @@
 # Submit one task
 
-Use your own RTX GPU and model quota. Both stations require Newton + ViewerRTX, including wrist cameras. Start with either station and design the task freely. Keep all changes in one folder under `tasks/`. Each PR has its own scene, assets, images, scoring code, solution and optional Newton patch. The repository builds its task list by scanning folders.
+Use your own RTX GPU and model quota. Both stations require Newton physics and Isaac Sim RTX rendering, including the YAM wrist cameras. Start with either station and design the task freely. Keep all changes in one folder under `tasks/`. Each PR has its own scene, assets, images, scoring code, solution and optional Newton patch. The repository builds its task list by scanning folders.
 
 ## What to include
 
@@ -18,6 +18,14 @@ Use your own RTX GPU and model quota. Both stations require Newton + ViewerRTX, 
 | `sim/changes.patch`, `sim/reason.md` | Only when the default Newton behavior needs a task-specific change |
 
 The author sets the time limit for everyone. Use the same assets across views. The initial external calibration drives live observations. Goal views may show different configurations or details with independent external calibrations. Both YAM wrist mounts are fixed. Neither station accepts wrist overrides. See [authoring](docs/authoring.md) for signatures and units.
+
+## Renderer setup
+
+Follow the installation steps in the README from the checkout root. Newton uses Python 3.12. The headless renderer requires Python 3.11 with Isaac Sim 5.0.0.0, its extension cache and Warp 1.8.1. Keep those packages separate from Newton's Warp install. If you already have that environment, set `GIB_ISAAC_PYTHON` to its absolute Python executable path and skip creating `.venv-isaac`. The default GPU is device 0. Use `GIB_ISAAC_GPU` to select a different Kit device.
+
+Review the NVIDIA Omniverse license before running the renderer. If you accept its terms, set `OMNI_KIT_ACCEPT_EULA=YES` in your shell for headless execution. Run `gib doctor` to check package versions and `gib preview` to test rendering on your GPU. A failed capture leaves Isaac and Kit logs in the output directory under `renderer/`.
+
+Regenerate images and verification evidence from older renderers before submitting. Compare the new PNGs before using `--save --replace`.
 
 ## Local workflow
 

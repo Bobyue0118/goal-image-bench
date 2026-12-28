@@ -9,7 +9,8 @@ from gib.validation.scoring import check_reference, difficulty, value
 
 ASTRA = "gpt-6.3-astra"
 PROTOCOL = "gib.deployment.v1"
-RENDERER = "ViewerRTX"
+RENDERER = "IsaacSimRTX"
+ISAAC = {"isaacsim": "5.0.0.0", "warp-lang": "1.8.1"}
 
 
 def read(path):
@@ -48,9 +49,8 @@ def identity(task, sim_id):
         protocol=PROTOCOL,
         simulator="newton",
         renderer=RENDERER,
-        engines={
-            k: version(k) for k in ("newton", "ovrtx", "ovstage", "usd-core", "mujoco-core", "warp-lang")
-        },
+        engines={k: version(k) for k in ("newton", "usd-core", "mujoco-core", "warp-lang")}
+        | {"renderer": ISAAC},
         time_limit_s=task.time_limit_s,
     )
 

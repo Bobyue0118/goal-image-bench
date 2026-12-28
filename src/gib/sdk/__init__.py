@@ -71,6 +71,7 @@ class Scene:
         fixed=False,
         roughness=0.6,
         metallic=0.0,
+        glass_ior=None,
     ):
         """A trimesh.Trimesh in local coordinates, with optional convex collision parts."""
         if not isfinite(mass) or mass <= 0 or not isfinite(friction) or friction < 0:
@@ -88,6 +89,17 @@ class Scene:
             fixed=fixed,
             roughness=roughness,
             metallic=metallic,
+            glass_ior=glass_ior,
+            visuals=[],
+        )
+
+    def visual(self, name, mesh, *, color=(1, 1, 1), roughness=0.6, metallic=0.0, glass_ior=None):
+        """Attach another surface in the rigid body's local frame, without adding mass or contacts."""
+        body = self.objects.get(name)
+        if body is None or body["kind"] != "mesh":
+            raise ValueError(f"Expected an existing rigid body for {name}")
+        body["visuals"].append(
+            dict(mesh=mesh, color=color, roughness=roughness, metallic=metallic, glass_ior=glass_ior)
         )
 
     def box(self, name, size, **kw):

@@ -6,7 +6,7 @@ The folder name and `task.id` must match. Identifiers use lower-case ASCII, digi
 
 Implement `scene.py` with the signature `setup(label: str) -> gib.sdk.Scene`. It is called once per label in manifest order, starting with initial. Construct a fresh scene on each call. Resolve files from the task module's `__file__`. Package all assets locally. Avoid absolute paths, network dependencies, undeclared files and nondeterministic random state.
 
-For each label the verifier renders the layout at robot home with Newton ViewerRTX and compares it with `images/<label>.png`. Only those PNGs belong in the images directory. The model receives the freshly rendered goals. Resave older images with `gib preview tasks/<id> --save --replace` after inspecting the new preview.
+For each label the verifier renders the layout at robot home with Newton and Isaac Sim RTX and compares it with `images/<label>.png`. Only those PNGs belong in the images directory. The model receives the freshly rendered goals. Resave older images with `gib preview tasks/<id> --save --replace` after inspecting the new preview.
 
 RTX sampling introduces small pixel variations. The verifier requires equal RGB dimensions, whole-frame mean absolute error at most 1.5 and mean absolute error at most 8.0 in every sliding 24×24 window, in 8-bit channel values. The report includes exact equality, calibration, pixel digest, changed pixel count and error statistics. Frame zero must pass the same image check. Robot joints and object poses are checked separately against the initial setup with absolute tolerance 1e-6.
 
@@ -19,11 +19,24 @@ Use `from gib.sdk import Scene, Camera`. All asset positions are in metres relat
 | `Scene(camera=None, solver_substeps=1)` | Default fixed station view or your external camera. Substeps may be 1, 2 or 4 per drive interval. |
 | `Camera(eye, target, up, fx, fy, cx, cy)` | External pinhole. Supply eye and target. Up defaults to +z. Use a nonparallel up vector for a vertical view. Optional intrinsics in pixels inherit the station values. |
 | `scene.mesh(name, mesh, xyz=..., mass=...)` | A local trimesh.Trimesh, mass in kg, optional xyzw, fixed, friction, linear RGB, roughness, metallic and a list of convex collision meshes in hulls. Default collision uses one convex hull. Pass explicit pieces for concave cavities. |
+| `scene.visual(name, mesh, ...)` | Attach another visible surface in the local frame of an existing rigid body. It shares the body's motion and leaves mass, inertia and collision shapes unchanged. |
 | `scene.box(name, size, xyz=..., mass=...)` | Full side lengths and mesh options. Uses a box collider. |
 | `scene.rope(name, nodes, radius=..., node_mass=...)` | Ordered Nx3 nodes, metres, kg per moving node, optional friction, pinned node indices and 0–255 sRGB. |
 | `scene.cloth(name, nodes, triangles, color=...)` | Nx3 nodes, zero-based triangle indices, single or per-triangle 0–255 sRGB. Material inputs include density in kg/m², mu, young, thickness, damping and radius. |
 
 Default flexible assets preserve rest edge lengths across layouts within 2%. Stationary pins stay put. The YAM frame combines a 1280×720 external view and two 640×360 wrist views below it. Franka uses its original 960×720 external observation. Only the external camera is configurable. Calibration is supplied in robot.camera for live observations and robot.goal_cameras for goals in attachment order. The sandbox camera module projects points using the live external view.
+
+### Glass and multiple surfaces
+
+Use a closed mesh with an inner and outer wall for clear glass. Set `glass_ior` to the index of refraction and use low roughness for a polished surface. Isaac Sim binds its OmniGlass material. The glass surface must be untextured and nonmetallic. Separate surfaces can carry their own textures.
+
+```python
+scene.mesh("jar", shell, xyz=position, mass=0.115, hulls=colliders, glass_ior=1.49, roughness=0.04)
+scene.visual("jar", cork, roughness=0.74)
+scene.visual("jar", contents, roughness=0.6)
+```
+
+For a sealed container, include the cap in the collision geometry and the total mass in `mass`. Give any independently moving part its own body. Every layout must include the same surfaces and materials.
 
 ## Reference motion
 

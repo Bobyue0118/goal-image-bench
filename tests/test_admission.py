@@ -113,7 +113,7 @@ class Admission(unittest.TestCase):
 
     def test_renderer_is_mandatory(self):
         packet = submission(self.run, self.verification, self.entry)
-        self.assertEqual(packet["renderer"], "ViewerRTX")
+        self.assertEqual(packet["renderer"], "IsaacSimRTX")
         for change in ({"renderer": "SensorCamera"}, {"simulator": "other"}):
             write_json(self.task.path / "submission.json", dict(packet, **change))
             with self.assertRaisesRegex(ValueError, "Incompatible evidence"):

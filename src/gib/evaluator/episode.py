@@ -85,6 +85,9 @@ class Episode:
         )
         return {k: state[k] for k in keys if k in state}
 
+    def reset_render_history(self):
+        self.p.sensor.reset_history()
+
     def render_sample(self, row):
         world = self.p.sensor.world
         world.place(row["q"], row["poses"])
@@ -105,6 +108,10 @@ class Episode:
 
 
 class Driver(TargetDriver):
+    def __init__(self, env, source, *, lookahead=False):
+        # Warm RTX temporal filters with the last seven valid camera poses after a cut.
+        super().__init__(env, source, lookahead=lookahead, render_history=7)
+
     @contextmanager
     def open_controller(self, stop):
         with wp.ScopedDevice("cpu"):

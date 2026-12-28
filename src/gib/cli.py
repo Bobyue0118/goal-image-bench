@@ -82,16 +82,16 @@ def main():
         print(create(args.parent / args.id, args.station).resolve())
         return
     if args.cmd == "doctor":
-        from importlib.metadata import version
-
         import newton
         import warp as wp
 
         from gib.registry.branch import digest
-        from gib.stations.rtx import ViewerRTX
+        from gib.registry.evidence import ISAAC, RENDERER
+        from gib.stations.rtx import check_runtime
 
         print("Python", sys.version.split()[0], "Newton", newton.__version__)
-        print("Renderer", ViewerRTX.__name__, "ovrtx", version("ovrtx"), "ovstage", version("ovstage"))
+        check_runtime()
+        print("Renderer", RENDERER, ISAAC)
         print("Newton base", digest())
         print("GPU", wp.get_device("cuda:0").name)
         print("Agent dependencies", "installed" if (Path(sys.prefix) / "agent-site").is_dir() else "missing")

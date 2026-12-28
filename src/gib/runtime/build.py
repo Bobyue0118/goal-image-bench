@@ -22,20 +22,18 @@ class FrankaView(SensorGeometry, World):
     pass
 
 
-def body(folder, name, part):
+def surface(arrays, part, prefix=""):
     mesh = part["mesh"]
-    hulls = part["hulls"]
-    pieces = [mesh.convex_hull] if hulls is None else [h.convex_hull for h in hulls]
-    if not pieces or mesh.is_empty:
-        raise ValueError(f"Empty geometry for {name}")
-    arrays = dict(
+    if mesh.is_empty:
+        raise ValueError("Empty visual mesh")
+    data = dict(
         v=np.asarray(mesh.vertices, "f"),
         f=np.asarray(mesh.faces, "i"),
         n=np.asarray(mesh.vertex_normals, "f"),
     )
     if "box" in part:
-        arrays.update(
-            v=arrays["v"][arrays["f"]].reshape(-1, 3),
+        data.update(
+            v=data["v"][data["f"]].reshape(-1, 3),
             f=np.arange(36, dtype="i").reshape(-1, 3),
             n=np.repeat(np.asarray(mesh.face_normals, "f"), 3, axis=0),
         )
@@ -45,21 +43,38 @@ def body(folder, name, part):
         color=list(part["color"]),
         roughness=part["roughness"],
         metallic=part["metallic"],
-        vertices="v",
-        faces="f",
-        normals="n",
+        vertices=prefix + "v",
+        faces=prefix + "f",
+        normals=prefix + "n",
         maps={},
     )
     if (
         getattr(mesh.visual, "uv", None) is not None
         and getattr(mesh.visual.material, "image", None) is not None
     ):
-        arrays.update(
+        data.update(
             uv=np.asarray(mesh.visual.uv, "f"), tex=np.asarray(mesh.visual.material.image.convert("RGB"))
         )
-        meta.update(uv="uv", texture="tex")
+        meta.update(uv=prefix + "uv", texture=prefix + "tex")
+    if (ior := part.get("glass_ior")) is not None:
+        if not np.isfinite(ior) or ior <= 1 or part["metallic"] or "tex" in data:
+            raise ValueError("Glass requires IOR > 1, zero metallic and an untextured surface")
+        meta["glass_ior"] = float(ior)
+    arrays.update({prefix + k: v for k, v in data.items()})
+    return meta
+
+
+def body(folder, name, part):
+    mesh = part["mesh"]
+    hulls = part["hulls"]
+    pieces = [mesh.convex_hull] if hulls is None else [h.convex_hull for h in hulls]
+    if not pieces or mesh.is_empty:
+        raise ValueError(f"Empty geometry for {name}")
+    arrays = {}
+    visuals = [surface(arrays, part)]
+    visuals.extend(surface(arrays, v, f"layer{i}_") for i, v in enumerate(part.get("visuals", ())))
     collision = []
-    cfg = dict(mu=part["friction"], restitution=0.0, pose=identity)
+    cfg = dict(mu=part["friction"], restitution=0.0, pose=visuals[0]["pose"])
     if "box" in part:
         collision.append(dict(**cfg, box=list(part["box"])))
     else:
@@ -77,7 +92,7 @@ def body(folder, name, part):
         com=inertial.center_mass.tolist(),
         inertia=(inertial.moment_inertia * (mass / inertial.mass)).tolist(),
         pose=position(part),
-        visual=[meta],
+        visual=visuals,
         collision=collision,
         fixed=part["fixed"],
     )
@@ -172,4 +187,4 @@ def renderer(folder, station):
     from gib.stations.rtx import Sensors
 
     cls = YamView if station == "dual_yam" else FrankaView
-    return Sensors(cls(folder, ground_color=0.94))
+    return Sensors(cls(folder, device="cpu", ground_color=0.94))

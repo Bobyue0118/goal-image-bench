@@ -20,7 +20,11 @@ from .target import Camera, NS, TargetClock
 class TargetDriver:
     client_clock = True
 
-    def __init__(self, env, source, *, camera=Camera(), image_ns=0, lookahead=False):
+    def __init__(self, env, source, *, camera=Camera(), image_ns=0, lookahead=False,
+                 render_history=0, render_on_commit=False):
+        if render_on_commit and render_history:
+            raise ValueError("Deferred rendering has no speculative history to rebuild")
+        self.render_on_commit = render_on_commit
         self.env, self.spec, self.source = env, env.spec, source
         self.camera, self.image_ns = camera, image_ns
         meta = self.spec.metadata
@@ -35,11 +39,14 @@ class TargetDriver:
         self.timed_out = False
         self.recent = deque(maxlen=3 + camera.hz * camera.latency_ns // NS)
         self.steps = []
+        # Committed simulation samples only. Never keep a second history of RGB buffers.
+        self.render_history = deque(maxlen=render_history if lookahead else 0)
         self.lookahead = lookahead
         self.ahead = None
         if lookahead:
             meta.update(lookahead_rate=Lookahead.RATE / 100, lookahead_window_ns=Lookahead.WINDOW_NS,
-                        lookahead_video_bytes=Lookahead.VIDEO_BYTES)
+                        lookahead_video_bytes=Lookahead.VIDEO_BYTES, render_history=render_history,
+                        render_on_commit=render_on_commit)
 
     def timestamp(self, event, host_ns):
         # The collector thread can report a submission before the owner has
@@ -80,6 +87,8 @@ class TargetDriver:
                       gripper_gap_m=state.get("width"), host=timing, target_ns=self.now,
                       terminal=terminal)
         if not terminal:
+            if self.render_history.maxlen:
+                self.render_history.append(row)
             self.recent.append(frame)
             self.frame += 1
         return frame

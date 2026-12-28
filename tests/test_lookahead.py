@@ -42,7 +42,7 @@ class Driver(TargetDriver):
 
 
 class LookaheadTest(unittest.TestCase):
-    def setUp(self):
+    def start(self, **options):
         tmp = self.enterContext(TemporaryDirectory())
         self.root = Path(tmp)
         for name in ("trace", "obs", "video"):
@@ -57,7 +57,7 @@ class LookaheadTest(unittest.TestCase):
         self.poll = lambda now: None
         source = SimpleNamespace(before=lambda *args: self.target, after=lambda *args: None,
                                  finish=lambda now: self.target, poll=lambda now: self.poll(now))
-        self.d = Driver(env, source, lookahead=True)
+        self.d = Driver(env, source, lookahead=True, **options)
         self.bridge = Bridge(self.root, self.d, lambda kind, **kw: self.log.append((kind, kw)),
                              shell=True, driver=self.d)
         self.rec = self.enterContext(Recorder(self.root, spec))
@@ -77,7 +77,7 @@ class LookaheadTest(unittest.TestCase):
             while a.delay() == 0:
                 a.advance()
                 a._drain()
-                if a.frames:
+                if a.frames and a.frames[-1].packet is not None:
                     a.frames[-1].packet.result()
         self.assertLessEqual(a.now, origin + ns * 95 // 100)
         self.assertEqual(self.d.now, origin)
@@ -106,6 +106,7 @@ class LookaheadTest(unittest.TestCase):
         return images
 
     def test_rollback_before_first_exposure_and_exact_boundary(self):
+        self.start()
         self.speculate(20_000_000)
         self.target = 5_000_000
         self.bridge.call("clock", {})
@@ -129,7 +130,78 @@ class LookaheadTest(unittest.TestCase):
         self.assertEqual(self.d.physics.tick, 97)
         self.assertTrue(all(images[i].key_frame for i in (7, 11, 12)))
 
+    def test_opaque_renderer_never_sees_a_discarded_exposure(self):
+        self.start(render_on_commit=True)
+        rendered = []
+        original = self.d.env.render_sample
+
+        def render(row):
+            rendered.append(row["tick"])
+            return original(row)
+
+        self.d.env.render_sample = render
+        with patch.object(self.rec, "restart_encoder", side_effect=AssertionError):
+            self.speculate(500_000_000)
+            self.bridge.call("clock", {})
+            self.assertEqual(rendered, [])
+            future = self.speculate(500_000_000)
+            self.assertTrue(all(f.rgb is None and f.packet is None for f in future.frames))
+            self.target = 200_000_000
+            self.bridge.call("clock", {})
+            self.assertEqual(rendered, [8, 16, 25, 33, 41, 50])
+            self.assertEqual(self.bridge.call("observe", {})["data"]["state"]["tick"], 41)
+            self.speculate(110_000_000)
+            self.target = 400_000_000
+            self.assertEqual(len(self.finish()), 13)
+        self.assertEqual(rendered, self.scores[1:])
+
+    def test_renderer_history_uses_only_committed_exposures(self):
+        self.start(render_history=4)
+        self.d.env.reset_render_history = lambda: None
+        rendered = []
+        original = self.d.env.render_sample
+
+        def render(row):
+            rendered.append(row["tick"])
+            return original(row)
+
+        self.d.env.render_sample = render
+        self.speculate(500_000_000)
+        rendered.clear()
+        self.target = 200_000_000
+        self.bridge.call("clock", {})
+        self.assertEqual(rendered, [0, 8, 16, 25, 33, 41, 50])
+        self.assertEqual([r["tick"] for r in self.d.render_history], [25, 33, 41, 50])
+        self.assertEqual([int(f.rgb[0, 0, 0]) for f in self.d.recent], [33, 41, 50])
+
+        self.speculate(200_000_000)
+        rendered.clear()
+        self.bridge.call("clock", {})
+        self.assertEqual(rendered, [25, 33, 41, 50])
+        self.assertEqual(len(self.finish()), 7)
+
+    def test_one_frame_cut_keeps_packets_and_rewinds_before_render_reset(self):
+        self.start(render_history=7)
+        resets = []
+        self.d.env.reset_render_history = lambda: resets.append(self.d.physics.tick)
+        a = self.speculate(250_000_000)
+        self.assertEqual(len(a.frames), 7)
+        with patch.object(self.rec, "stage", side_effect=AssertionError("retained video re-encoded")):
+            self.target = 201_000_000
+            self.bridge.call("clock", {})
+        self.assertEqual(resets, [50])
+        self.assertEqual(self.scores, [0, 8, 16, 25, 33, 41, 50])
+        self.assertEqual([int(f.rgb[0, 0, 0]) for f in self.d.recent], [33, 41, 50])
+        self.speculate(18_000_000)
+        self.target = 205_000_000
+        self.bridge.call("clock", {})
+        self.assertEqual(self.d.physics.tick, 51)
+        self.assertEqual(resets, [50])  # No speculative exposure after 201 ms.
+        self.target = 251_000_000
+        self.assertTrue(self.finish()[7].key_frame)
+
     def test_correct_prefix_and_speculative_deadline(self):
+        self.start()
         self.speculate(275_000_000)
         self.target = 403_000_000
         self.bridge.call("clock", {})
@@ -142,6 +214,7 @@ class LookaheadTest(unittest.TestCase):
         self.assertEqual(len(self.finish()), 31)
 
     def test_equal_time_tool_and_final_discard(self):
+        self.start()
         self.speculate(400_000_000)
         self.bridge.call("clock", {})
         self.assertEqual(self.d.physics.tick, 0)
@@ -150,6 +223,7 @@ class LookaheadTest(unittest.TestCase):
         self.assertEqual(self.scores, [0])
 
     def test_private_buffers_pause_without_advancing_or_exposing_time(self):
+        self.start()
         from simple_rua.recording.lookahead import Lookahead
         with patch.object(Lookahead, "VIDEO_BYTES", 1):
             a = self.speculate(500_000_000)
@@ -166,6 +240,7 @@ class LookaheadTest(unittest.TestCase):
         self.assertEqual(len(self.finish()), 13)
 
     def test_server_prioritizes_ready_request_and_poll_confirms_deadline(self):
+        self.start()
         d = self.d
         rounds = 0
 

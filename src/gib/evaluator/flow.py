@@ -90,12 +90,7 @@ def run_episode(run, p, entry, *, requests=None, live=None):
             harness = Codex(run, model, effort, stack=stack)
             entry = dict(entry, version_cli=harness.version(), fast=live.fast)
             evidence = Evaluation(harness, fast=live.fast)
-            lookahead = (
-                env.yam
-                and not live.no_lookahead
-                and not t.branch
-                and not any(p.sensor.world.meta.get(k) for k in ("cord", "cloth"))
-            )
+            lookahead = env.yam and not live.no_lookahead and not t.branch
         else:
             agent, policy = "scripted", "gib.agents.replay:replay"
             if any(c.get("tool") == "run" for g in requests for c in g["calls"]):
