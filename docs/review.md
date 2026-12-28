@@ -13,7 +13,7 @@ The task workflow checks one changed task directory using the base revision of t
 
 Use a fresh verification and model run for v2. Rebuild task patches against the new base. Earlier episodes belong to the platform revision that produced them. Replay old decisions there when investigating historical results. A frozen replay cannot be submitted as a new model attempt.
 
-`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. Video packets are checked against the frame index. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, protection counts and private lookahead statistics. These costs can overlap.
+`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. Video packets are checked against the frame index. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, protection counts and private lookahead statistics. Pre-encoded frames include both compression and mux time. The report separates checkpoint capture, restoration and RTX history rebuild time, and counts discarded complete ticks. These costs can overlap.
 
 ## Freeze and evaluate a release
 

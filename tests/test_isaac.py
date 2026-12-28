@@ -66,6 +66,7 @@ class IsaacTest(unittest.TestCase):
         from simple_rua.recording.capture import Recorder
 
         from gib.evaluator.episode import Driver, Episode
+        from gib.evaluator.ledger import finalize
         from gib.runtime.build import compile_scene, renderer
         from gib.validation.views import Prepared
 
@@ -106,9 +107,12 @@ class IsaacTest(unittest.TestCase):
                         run = root / trial
                         (run / "video").mkdir(parents=True)
                         (run / "trace").mkdir()
-                        events = []
+                        events, session = [], []
+                        invocation = dict(task="test", goals=[], tools=[], robot={}, instruction="")
+                        (run / "trace/invocation.json").write_text(json.dumps(invocation))
 
                         def log(kind, **fields):
+                            session.append(json.dumps(dict(event=kind, **fields)))
                             if kind.startswith("safety."):
                                 events.append((kind, fields["data"]))
 
@@ -119,7 +123,7 @@ class IsaacTest(unittest.TestCase):
                             d.stop = stop
                             d.bridge = SimpleNamespace(publish=lambda frame: None, log=log)
                             with (
-                                d.open_controller(stop) as d.physics,
+                                d.open_runtime(stop) as d.runtime,
                                 Recorder(run, env.spec) as d.recorder,
                                 patch.object(sensor, "reset_history", wraps=sensor.reset_history) as reset,
                             ):
@@ -134,7 +138,7 @@ class IsaacTest(unittest.TestCase):
                                         a._drain()
                                 d.until(120_000_000)
                                 self.assertEqual(reset.call_count, int(trial == "cut"))
-                                c = d.physics.controller
+                                c = d.runtime.controller
                                 with patch.object(
                                     c, "wrist_forces", return_value=np.full(len(c.wrists), 51.0)
                                 ):
@@ -143,8 +147,27 @@ class IsaacTest(unittest.TestCase):
                                 self.assertEqual(reset.call_count, int(trial == "cut"))
                                 self.assertEqual([k for k, _ in events], ["safety.trigger", "safety.end"])
                                 d.recorder.finish("finished", 0)
+                        (run / "trace/session.jsonl").write_text("\n".join(session))
+                        finalize(run, 0)
+                        perf = json.loads((run / "performance.json").read_text())
+                        self.assertEqual(perf["protections"], 1)
+                        self.assertEqual(perf["kept"], 3 if trial == "cut" else 0)
+                        self.assertEqual(perf["dropped"], 5 if trial == "cut" else 0)
+                        for key in ("discarded_ticks", "checkpoint_ns", "restore_ns", "render_rebuild_ns"):
+                            self.assertEqual(perf[key] > 0, trial == "cut")
                         with (run / "video/frames.jsonl").open() as f:
-                            pts = [r["pts_us"] for r in map(json.loads, f)]
+                            frames = list(map(json.loads, f))
+                        pts = [r["pts_us"] for r in frames]
+                        self.assertEqual(
+                            perf["committed_encode_ns"],
+                            sum(
+                                h["encode_end_ns"]
+                                - h["encode_start_ns"]
+                                + h.get("stage_end_ns", 0)
+                                - h.get("stage_start_ns", 0)
+                                for h in (frame["host"] for frame in frames)
+                            ),
+                        )
                         rows = (run / "frames.jsonl").read_bytes()
                         if trial == "serial":
                             expected = rows, events, pts

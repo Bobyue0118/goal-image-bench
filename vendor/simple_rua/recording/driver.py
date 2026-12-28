@@ -43,6 +43,7 @@ class TargetDriver:
         self.render_history = deque(maxlen=render_history if lookahead else 0)
         self.lookahead = lookahead
         self.ahead = None
+        self.motion_call = None
         if lookahead:
             meta.update(lookahead_rate=Lookahead.RATE / 100, lookahead_window_ns=Lookahead.WINDOW_NS,
                         lookahead_video_bytes=Lookahead.VIDEO_BYTES, lookahead_state_bytes=Lookahead.STATE_BYTES,
@@ -55,18 +56,19 @@ class TargetDriver:
         return self.now
 
     def send(self, event):
-        self.bridge.log(event.kind, source="environment", tick=event.tick, data=event.data,
+        data = event.data if self.motion_call is None else dict(event.data, call=self.motion_call)
+        self.bridge.log(event.kind, source="environment", tick=event.tick, data=data,
                         mono_ns=event.mono_ns, wall_ns=event.wall_ns)
 
     def record(self, kind, start, **data):
         self.seq += 1
-        self.bridge.log("target." + kind, source="environment", tick=self.physics.tick,
+        self.bridge.log("target." + kind, source="environment", tick=self.runtime.tick,
                         data=dict(seq=self.seq, call=bridge_call.get(), start_ns=start,
                                   end_ns=self.now, **data))
 
     def snapshot(self, target_ns, steps):
         start = time.monotonic_ns()
-        row = self.physics.snapshot()
+        row = self.runtime.snapshot()
         row["host"] = dict(physics_pid=os.getpid(), measured_ns=time.monotonic_ns(), advances=steps)
         return Exposure(row, start, time.time_ns(), target_ns)
 
@@ -105,18 +107,14 @@ class TargetDriver:
 
     def advance_tick(self, steps, *, tentative=False):
         start = time.monotonic_ns()
-        with self.physics.lock:
+        with self.runtime.lock:
             if tentative:
-                if not self.physics.advance(tentative=True):
+                if not self.runtime.advance(tentative=True):
                     return False
             else:
-                self.physics.advance()
+                self.runtime.advance()
         steps.append((start, time.monotonic_ns()))
-        self.after_tick()
         return True
-
-    def commit_ticks(self, count):
-        """Publish retained per-tick evidence if the environment records it."""
 
     def until(self, end, job=None):
         """Complete the tick before an equal-time exposure, even at the deadline."""
@@ -130,7 +128,7 @@ class TargetDriver:
             except (ValueError, RuntimeError, OSError) as exc:
                 # Infrastructure failures must not become ordinary MCP tool feedback.
                 raise MissingEvidence("Failed to commit speculative simulation") from exc
-        p = self.physics
+        p = self.runtime
         while self.now < end:
             exposure = self.camera.exposure(self.frame)
             tick = (p.tick + 1) * self.period
@@ -144,9 +142,6 @@ class TargetDriver:
         if self.now == self.clock.limit:
             self.timed_out = True
             self.stop.set()
-
-    def after_tick(self):
-        """Optional per-tick validation hook."""
 
     def advance(self, kind, end, *, job=None, **fields):
         start = self.now
@@ -164,7 +159,7 @@ class TargetDriver:
 
     def released(self):
         """Only a completed response handoff starts an idle lookahead window."""
-        if self.lookahead and not self.stop.is_set() and self.physics.is_idle():
+        if self.lookahead and not self.stop.is_set() and self.runtime.is_idle():
             self.ahead = Lookahead(self)
 
     def read_clock(self):
@@ -179,22 +174,22 @@ class TargetDriver:
                     elapsed_s=elapsed / NS, remaining_s=remaining / NS)
 
     def validate_actions(self, actions):
-        self.physics.validate_actions(actions)
+        self.runtime.validate_actions(actions)
 
     def execute(self, tool, args):
-        p = self.physics
+        p = self.runtime
         if tool == "get_robot_state":
             return p.measure()
         if not self.spec.tools[tool].motion:
             return p.query(tool, args)
         self.advance("grid", self.now + (-self.now % self.period))
-        p.controller.call = bridge_call.get()
+        self.motion_call = bridge_call.get()
         try:
             job = p.submit(tool, args)
             self.advance("motion", self.clock.limit, job=job, step=p.step, tool=tool)
             return job["result"]
         finally:
-            p.controller.call = None
+            self.motion_call = None
 
     def observe(self, key, end_tick):
         shot = self.camera.observe(self.now, end_tick * self.period)
@@ -204,16 +199,15 @@ class TargetDriver:
     def image(self, key, sample):
         self.advance("image", self.now + self.image_ns, frame=sample.host["frame"])
 
-    def open_controller(self, stop):
-        """Return a context manager yielding the serial physics controller."""
+    def open_runtime(self, stop):
+        """Return a context manager yielding the episode runtime."""
         raise NotImplementedError
 
     def stream(self, stop, server, recorder, bridge):
         self.stop, self.recorder, self.bridge = stop, recorder, bridge
         poll = getattr(self.source, "poll", None)
         worker = ThreadPoolExecutor(1, thread_name_prefix="camera") if self.lookahead else nullcontext()
-        with self.open_controller(stop) as self.physics, worker as self.renderer:
-            self.after_tick()
+        with self.open_runtime(stop) as self.runtime, worker as self.renderer:
             yield self.sample()
             while not stop.is_set():
                 ahead = self.ahead

@@ -42,7 +42,7 @@ class Lookahead:
         self.driver = driver
         self.start = time.monotonic_ns()
         self.origin = self.now = driver.now
-        self.tick = driver.physics.tick
+        self.checkpoint_ns = 0
         self.limit = min(driver.clock.limit, self.origin + self.WINDOW_NS)
         self.initial = None
         self.barrier = False
@@ -50,6 +50,12 @@ class Lookahead:
         self.frames = []
         self.counted = self.size = self.state_bytes = 0
         self.rendering = None
+
+    def _checkpoint(self):
+        start = time.monotonic_ns()
+        point = self.driver.runtime.checkpoint()
+        self.checkpoint_ns += time.monotonic_ns() - start
+        return point
 
     def _stage(self, frame):
         d = self.driver
@@ -63,7 +69,7 @@ class Lookahead:
 
     def _next(self):
         d = self.driver
-        return (d.physics.tick + 1) * d.period, d.camera.exposure(d.frame + len(self.frames))
+        return (d.runtime.tick + 1) * d.period, d.camera.exposure(d.frame + len(self.frames))
 
     def delay(self):
         """Time to the next eligible tick or exposure. Yield to a queued request first."""
@@ -89,7 +95,7 @@ class Lookahead:
     def advance(self):
         d = self.driver
         if self.initial is None:
-            self.initial = d.physics.checkpoint()
+            self.initial = self._checkpoint()
             self.state_bytes = retained_bytes(self.initial)
         tick, shot = self._next()
         self.now = min(tick, shot)
@@ -101,7 +107,7 @@ class Lookahead:
             self._drain()
             frame = d.snapshot(shot, self.steps)
             self.steps = []
-            frame.checkpoint = d.physics.checkpoint()
+            frame.checkpoint = self._checkpoint()
             self.state_bytes += retained_bytes(frame.checkpoint) + retained_bytes(frame.row)
             self.frames.append(frame)
             if d.render_on_commit:
@@ -151,16 +157,23 @@ class Lookahead:
                 # Sever video prediction across the cut before staging replacements.
                 d.recorder.restart_encoder()
         rollback = self.barrier or self.now > end
+        restore_ns = rebuild_ns = 0
+        discarded_ticks = 0
         if rollback:
             checkpoint = self.frames[-1].checkpoint if keep else self.initial
-            d.physics.restore(checkpoint)
+            before = d.runtime.tick
+            start = time.monotonic_ns()
+            d.runtime.restore(checkpoint)
+            restore_ns = time.monotonic_ns() - start
+            discarded_ticks = before - d.runtime.tick
             if keep:
                 d.steps = []
         else:
             d.steps = self.steps
         if discarded and d.render_history.maxlen:
+            start = time.monotonic_ns()
             d.renderer.submit(self._restore_renderer).result()
-        d.commit_ticks(d.physics.tick - self.tick)
+            rebuild_ns = time.monotonic_ns() - start
         for i, frame in enumerate(self.frames):
             d.now = frame.target_ns
             if d.render_on_commit:
@@ -175,7 +188,10 @@ class Lookahead:
         self.initial = None
         if not rollback:
             d.now = self.now
-        d.bridge.log("lookahead.commit", source="environment", tick=d.physics.tick,
+        d.bridge.log("lookahead.commit", source="environment", tick=d.runtime.tick,
                      data=dict(start_ns=self.origin, ahead_ns=self.now, target_ns=end,
-                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback, safety_barrier=self.barrier, state_bytes=self.state_bytes,
+                               retained_ns=d.now, frames=keep, dropped=discarded, rollback=rollback,
+                               safety_barrier=self.barrier, discarded_ticks=discarded_ticks,
+                               checkpoint_ns=self.checkpoint_ns, restore_ns=restore_ns,
+                               render_rebuild_ns=rebuild_ns, state_bytes=self.state_bytes,
                                encoded_bytes=self.size, rgb_bytes=rgb_bytes))

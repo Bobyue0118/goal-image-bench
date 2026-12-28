@@ -70,7 +70,11 @@ def create_server(root, tools):
         """Read elapsed and remaining evaluation time in MM:SS.mmm and seconds. No motion or image."""
         return request(root, "clock")["data"]
 
-    for func in (run, view_image, observe, observe_goal, get_robot_spec, get_robot_state, clock):
+    builtins = (run, view_image, observe, observe_goal, get_robot_spec, get_robot_state, clock)
+    missing = set(tools) - catalog.keys() - {f.__name__ for f in builtins}
+    if missing:
+        raise ValueError(f"Missing MCP tool definitions: {sorted(missing)}")
+    for func in builtins:
         if func.__name__ in tools:
             server.add_tool(func)
     return server

@@ -12,7 +12,7 @@ class MotionController(ABC):
     def initialize(self, output, stop, wrists, arm_indices):
         self.output, self.stop = output, stop
         self.lock = threading.Condition()
-        self.call = self.job = None
+        self.job = None
         self.tick = self.step = 0
         self.target = self.sim.q[: len(self.sim.world.meta["home"])].copy()
         self.arm_indices = np.array(arm_indices)
@@ -24,8 +24,6 @@ class MotionController(ABC):
         self.next_velocity = None
 
     def mark(self, kind, **data):
-        if self.call is not None:
-            data["call"] = self.call
         self.output.send(Event(kind, self.tick, data))
 
     @property

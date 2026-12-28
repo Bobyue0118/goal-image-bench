@@ -43,7 +43,7 @@ class World:
 
 
 class Driver(TargetDriver):
-    def open_controller(self, stop):
+    def open_runtime(self, stop):
         return nullcontext(World())
 
 
@@ -116,11 +116,11 @@ class LookaheadTest(unittest.TestCase):
         self.speculate(20_000_000)
         self.target = 5_000_000
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.tick, 1)
+        self.assertEqual(self.d.runtime.tick, 1)
         self.speculate(600_000_000)
         self.target = 200_000_000
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.restores, [0, 50])
+        self.assertEqual(self.d.runtime.restores, [0, 50])
         self.assertEqual(self.scores, [0, 8, 16, 25, 33, 41, 50])
         self.assertEqual(self.bridge.latest.tick, 50)
         # At T=200 ms the simultaneous exposure exists but is not yet available.
@@ -129,11 +129,11 @@ class LookaheadTest(unittest.TestCase):
         self.speculate(600_000_000)
         self.target = 339_000_000
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.tick, 84)
+        self.assertEqual(self.d.runtime.tick, 84)
         self.speculate(300_000_000)
         self.target = 389_000_000
         images = self.finish()
-        self.assertEqual(self.d.physics.tick, 97)
+        self.assertEqual(self.d.runtime.tick, 97)
         self.assertTrue(all(images[i].key_frame for i in (7, 11, 12)))
 
     def test_opaque_renderer_never_sees_a_discarded_exposure(self):
@@ -189,7 +189,7 @@ class LookaheadTest(unittest.TestCase):
     def test_one_frame_cut_keeps_packets_and_rewinds_before_render_reset(self):
         self.start(render_history=7)
         resets = []
-        self.d.env.reset_render_history = lambda: resets.append(self.d.physics.tick)
+        self.d.env.reset_render_history = lambda: resets.append(self.d.runtime.tick)
         a = self.speculate(250_000_000)
         self.assertEqual(len(a.frames), 7)
         with patch.object(self.rec, "stage", side_effect=AssertionError("retained video re-encoded")):
@@ -201,7 +201,7 @@ class LookaheadTest(unittest.TestCase):
         self.speculate(18_000_000)
         self.target = 205_000_000
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.tick, 51)
+        self.assertEqual(self.d.runtime.tick, 51)
         self.assertEqual(resets, [50])  # No speculative exposure after 201 ms.
         self.target = 251_000_000
         self.assertTrue(self.finish()[7].key_frame)
@@ -211,19 +211,19 @@ class LookaheadTest(unittest.TestCase):
         self.speculate(275_000_000)
         self.target = 403_000_000
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.tick, 100)
+        self.assertEqual(self.d.runtime.tick, 100)
         self.speculate(2_000_000_000)
         self.target = 1_000_000_000
         self.assertIn("error", self.bridge.call("clock", {}))
         self.assertTrue(self.d.timed_out)
-        self.assertFalse(self.d.physics.restores)
+        self.assertFalse(self.d.runtime.restores)
         self.assertEqual(len(self.finish()), 31)
 
     def test_equal_time_tool_and_final_discard(self):
         self.start()
         self.speculate(400_000_000)
         self.bridge.call("clock", {})
-        self.assertEqual(self.d.physics.tick, 0)
+        self.assertEqual(self.d.runtime.tick, 0)
         self.speculate(220_000_000)
         self.assertEqual(len(self.finish()), 1)
         self.assertEqual(self.scores, [0])
@@ -247,7 +247,7 @@ class LookaheadTest(unittest.TestCase):
 
     def test_protection_waits_for_confirmation(self):
         self.start(render_history=7)
-        world = self.d.physics
+        world = self.d.runtime
         hits = []
         def advance(*,tentative=False):
             world.tick += 1
@@ -300,10 +300,10 @@ class LookaheadTest(unittest.TestCase):
                 self.assertAlmostEqual(self.server.timeout, .004 / .95)
                 host.monotonic_ns.return_value += 5_000_000
             elif rounds == 3:
-                self.assertEqual((d.now, d.physics.tick), (0, 1))
+                self.assertEqual((d.now, d.runtime.tick), (0, 1))
                 self.target = 2_000_000
                 self.bridge.call("clock", {})
-                self.assertEqual(d.physics.tick, 0)
+                self.assertEqual(d.runtime.tick, 0)
                 d.released()
             else:
                 host.monotonic_ns.return_value += 10_000_000

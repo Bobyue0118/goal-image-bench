@@ -39,6 +39,10 @@ def finalize(run, wall_ns):
         dropped=0,
         rollbacks=0,
         barriers=0,
+        discarded_ticks=0,
+        checkpoint_ns=0,
+        restore_ns=0,
+        render_rebuild_ns=0,
         peak_state_bytes=0,
         peak_window_rgb_bytes=0,
         peak_encoded_bytes=0,
@@ -54,6 +58,8 @@ def finalize(run, wall_ns):
             kind, data = row["event"], row.get("data", {})
             if kind == "lookahead.commit":
                 counters["windows"] += 1
+                for stat in ("discarded_ticks", "checkpoint_ns", "restore_ns", "render_rebuild_ns"):
+                    counters[stat] += data[stat]
                 for stat, key in (
                     ("kept", "frames"),
                     ("dropped", "dropped"),
@@ -93,6 +99,9 @@ def finalize(run, wall_ns):
             line(out, {k: row[k] for k in ("frame", "target_ns", "tick", "pts_us", "terminal")})
             h = row["host"]
             counters["committed_physics_ns"] += sum(b - a for a, b in h["advances"])
+            if "stage_end_ns" in h:
+                # For a pre-encoded frame the later encode interval only muxes the packet.
+                counters["committed_encode_ns"] += h["stage_end_ns"] - h["stage_start_ns"]
             for key in ("render", "encode"):
                 counters[f"committed_{key}_ns"] += h[key + "_end_ns"] - h[key + "_start_ns"]
     write_json(run / "performance.json", counters)

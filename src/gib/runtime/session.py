@@ -23,11 +23,19 @@ class Runtime:
         self.controller = c = controller
         self.sim = c.sim
         self.lock = c.lock
+        self.validate_state()
         self.safety = Safety(c)
         self.owner = object()
         self.newton = NewtonState(c.sim, patched=patched) if rewindable else None
         if patched and rewindable:
             self.verify_patch()
+
+    def validate_state(self):
+        sim = self.sim
+        if not np.isfinite(sim.a.joint_q.numpy()).all() or (
+            sim.a.particle_q is not None and not np.isfinite(sim.a.particle_q.numpy()).all()
+        ):
+            raise FloatingPointError(f"Non-finite Newton state at tick {self.tick}")
 
     def verify_patch(self):
         # Verify at tick zero, before launching a model or publishing an observation.
@@ -77,6 +85,7 @@ class Runtime:
         self.controller.restore_state(point.controller)
         self.safety.restore_state(point.safety)
         self.controller.tick = point.tick
+        self.validate_state()
 
     def validate_actions(self, actions):
         self.controller.validate_actions(actions)
@@ -113,6 +122,7 @@ class Runtime:
             if not s.sample(phase, tentative):
                 return False
         c.tick += 1
+        self.validate_state()
         c.refresh()
         if s.active:
             s.finish()

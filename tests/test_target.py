@@ -51,7 +51,7 @@ class SerialClock(unittest.TestCase):
         driver.frame = 1
         driver.bridge = Mock()
         driver.recorder = Mock()
-        p = driver.physics = SimpleNamespace(tick=0, lock=Lock())
+        p = driver.runtime = SimpleNamespace(tick=0, lock=Lock())
         p.advance = lambda: setattr(p, "tick", p.tick+1)
 
         def sample():
@@ -66,7 +66,7 @@ class SerialClock(unittest.TestCase):
         self.assertEqual(d.recorder.append.call_args.args[0], (100_000_000, 25))
         with self.assertRaises(TimeoutError):
             d.advance("decision", NS)
-        self.assertEqual((d.now, d.physics.tick), (NS, 250))
+        self.assertEqual((d.now, d.runtime.tick), (NS, 250))
         self.assertTrue(d.stop.is_set())
 
     def test_external_wait_measured_only_once(self):

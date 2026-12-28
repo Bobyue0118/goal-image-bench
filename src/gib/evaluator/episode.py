@@ -107,19 +107,12 @@ class Driver(TargetDriver):
         super().__init__(env, source, lookahead=lookahead, render_history=7)
 
     @contextmanager
-    def open_controller(self, stop):
+    def open_runtime(self, stop):
         with wp.ScopedDevice("cpu"):
             p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
         patch = self.env.p.task.branch
         probe = bool(patch and patch.get("rewindable"))
         yield Runtime(p, rewindable=self.lookahead or probe, patched=bool(patch))
-
-    def after_tick(self):
-        sim = self.physics.sim
-        if not np.isfinite(sim.a.joint_q.numpy()).all() or (
-            sim.world.cords and not np.isfinite(sim.a.particle_q.numpy()).all()
-        ):
-            raise FloatingPointError(f"Non-finite Newton state at tick {self.physics.tick}")
 
     def render_inputs(self, row):
         return {key: row[key] for key in ("tick", "q", "poses")}

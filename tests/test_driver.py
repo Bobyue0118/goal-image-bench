@@ -26,7 +26,6 @@ class Controller:
         self.lock = threading.Lock()
         self.tick = self.step = 0
         self.job = None
-        self.controller = self
 
     def snapshot(self):
         return dict(tick=self.tick, step=self.step, moving=bool(self.job), state={"tick": self.tick})
@@ -50,7 +49,7 @@ class Controller:
 
 
 class Driver(TargetDriver):
-    def open_controller(self, stop):
+    def open_runtime(self, stop):
         return nullcontext(Controller())
 
 
@@ -94,14 +93,14 @@ class Deployment(unittest.TestCase):
         from simple_rua.tools.robot import create_server
 
         driver = self.boot(first=65_125_123_456, limit=120)
-        server = create_server(self.bridge.root, self.bridge.allowed)
+        server = create_server(self.bridge.root, ["clock"])
         clock, = [tool for tool in asyncio.run(server.list_tools()) if tool.name == "clock"]
         self.assertEqual(clock.inputSchema["properties"], {})
         expected = dict(elapsed="01:05.125", remaining="00:54.875",
                         elapsed_s=65.125123456, remaining_s=54.874876544)
         for _ in range(2):
             self.assertEqual(self.bridge.call("clock", {}), dict(data=expected))
-        self.assertEqual((driver.now, driver.physics.tick, driver.physics.step),
+        self.assertEqual((driver.now, driver.runtime.tick, driver.runtime.step),
                          (65_125_123_456, 16281, 0))
         self.assertFalse(any(k == "observation" for k, _ in self.events))
         self.finish()
@@ -116,12 +115,12 @@ class Deployment(unittest.TestCase):
         driver = self.boot()
         for tool in ("solve_ik", "run", "run"):
             self.bridge.call(tool, {"cmd": "sleep 3"} if tool == "run" else {})
-            self.assertEqual((driver.now, driver.physics.tick), (20_000_000, 5))
+            self.assertEqual((driver.now, driver.runtime.tick), (20_000_000, 5))
         response = self.bridge.call("execute", {"actions": [{"tool": "move_j", "ticks": 250}] * 2})
         self.assertEqual(driver.now, 2_043_333_334)
         self.assertEqual(response["data"]["state"], {"tick": 508})
-        self.assertEqual(driver.physics.tick, 510)
-        self.assertEqual(driver.physics.step, 2)
+        self.assertEqual(driver.runtime.tick, 510)
+        self.assertEqual(driver.runtime.step, 2)
         self.assertEqual([e["min_tick"] for k, e in self.events if k == "observation"], [505])
         self.finish()
         self.assertTrue(self.end.terminal)
@@ -132,7 +131,7 @@ class Deployment(unittest.TestCase):
         stop = {"tool": "move_j", "ticks": 19, "status": "stalled"}
         response = self.bridge.call("execute", {"actions": [stop, stop]})
         self.assertIn("stalled", response["data"]["error"])
-        self.assertEqual(driver.physics.step, 1)
+        self.assertEqual(driver.runtime.step, 1)
         self.assertEqual([e["sampled_tick"] for k, e in self.events if k == "observation"], [25])
         self.assertEqual(driver.now, 110_000_000)
         self.finish()
