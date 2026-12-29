@@ -1,10 +1,4 @@
-# Welcome to Goal Image Bench!
-
-What could you show a robot in a photo that would be hard to describe in words? Maybe it’s how you weave a cord through a row of hooks, or how the pieces of a wooden puzzle fit together.
-
-Every task you contribute gives the community a new way to see what robot agents can do and where they still need help.
-
-## Join us as a co-author!
+# Join us as a co-author!
 
 Have a task in mind? We’d love to build Goal Image Bench with you!
 
@@ -134,7 +128,9 @@ Verification needs a reachable partial score and two full scores. For a puzzle, 
 
 **One valid run is enough.** Choose either **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** and report the unrounded progress score in your PR. Any score from 0 to 1 is welcome, even if the model solves the whole task.
 
-**How we review tasks.** When deciding which PRs to accept, we give priority to tasks where either model scores **below 0.4**. You don’t need to run a second model or repeat a run to get a lower score.
+**How we review tasks.** We welcome tasks at every difficulty level. Easier tasks can reveal differences between less capable models that might all score near zero on harder tasks. They’re also great for speedrunning. When several models can reach the same goal, which one gets there fastest?
+
+Harder tasks reveal the limits of today’s frontier models. Designing a task that stumps even these models is especially challenging. That’s why we will give priority to tasks where either Astra-6.3 or Opus-5.6 scores below 0.4.
 
 Evaluation runs locally on your GPU and uses your model quota. To make the most of it, [verify your reference](#verify-the-reference) first. Check the [tested versions and supported modes](docs/harness-adapter.md#implemented-linux-modes), [set up your chosen CLI](#cli-setup-and-other-models) on `PATH` and run `bash scripts/setup-agent.sh` once per installation.
 
