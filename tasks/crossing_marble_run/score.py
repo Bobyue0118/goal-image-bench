@@ -1,4 +1,4 @@
-"""Score the load paths, the splice, and an unassisted run through the crossing."""
+"""Check the released assembly, downhill connections and the ball in its starting pocket."""
 
 from collections import deque
 from itertools import product
@@ -6,22 +6,34 @@ from itertools import product
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-# Pairs of positions on the ball centreline in each section's own frame, millimetres.
+# Running surfaces in each part's frame, in millimetres. Evaluate the
+# downhill path from the lip of the starter pocket, after the ball is nudged.
+ANGLE = np.deg2rad((180 + 53.13010235415598) / 2 - 2.8)
+ARC = np.linspace(-ANGLE / 2, ANGLE / 2, 17)
+
+
+def bend(start, end):
+    return np.c_[75 * np.sin(ARC), 75 * (np.cos(ARC) - 1), np.linspace(start, end, len(ARC))]
+
+
 RUN = {
-    "launch_lane": ((-46, 0, 78), (50, 0, 63)),
-    "bridge": ((-40, 0, 49), (45, 0, 37)),
-    "high": ((-38, -10, 121), (38, -10, 109)),
-    "low": ((-38, -10, 94), (38, -10, 82)),
-    "return_lane": ((-58, 0, 60), (53, 0, 42)),
-    "catcher": ((-29, 0, 35), (36, 0, 26)),
+    "launch_lane": [(-26, 0, 56.4), (80, 0, 39)],
+    "bridge": [(-72, 0, 36), (-53, 0, 33), (74, 0, 14)],
+    "high": bend(42, 17),
+    "low": bend(43, 20),
+    "return_lane": [(-95, 0, 47), (101, 0, 16)],
+    "catcher": [(-61, 0, 21.6), (54, 0, 5)],
 }
 TRESTLES = ("west", "east")
+BENDS = ("high", "low")
 # Spans of the timber, sampled at ends and corners of the relevant bearing faces.
 EXTENTS = {
     "launch_lane": (84, 28, 80),
     "bridge": (72, 28, 47),
-    "high": (81, 28, 110),
-    "low": (81, 28, 90),
+    "high": (81, 28, 43),
+    "low": (81, 28, 52),
+    "high_step": (33, 24.5, 67),
+    "low_step": (33, 24.5, 38),
     "return_lane": (95, 28, 42),
     "catcher": (59, 28, 34),
     "west": (24, 28, 98),
@@ -47,28 +59,64 @@ def robot(others):
     return any(k.startswith(("left_yam", "right_yam")) for k in others)
 
 
+def fade(distance, full, zero):
+    return float(np.clip((zero - distance) / (zero - full), 0, 1))
+
+
+def joint(a, b):
+    """Measure the two channel ends about their common tangent."""
+    before, after = a[-1, :2] - a[-2, :2], b[1, :2] - b[0, :2]
+    tangent = before / np.linalg.norm(before) + after / np.linalg.norm(after)
+    if np.linalg.norm(tangent) < 1:
+        return 0.0
+    tangent /= np.linalg.norm(tangent)
+    gap = b[0] - a[-1]
+    lateral = abs(gap[:2] @ [-tangent[1], tangent[0]])
+    # A 36 mm marble on a 44 mm bed has 4 mm clearance on each side.
+    return min(fade(np.linalg.norm(gap), 12, 36), fade(lateral, 4, 8), fade(gap[2], 1, 4))
+
+
+def clearance(placed, goal):
+    # Check the ball envelope under the fixed 68 x 78 mm portal. Its frame
+    # shares the target return's axes. The opening is centred 53 mm along it.
+    x = np.linspace(0, 101, 102)
+    z = 47 - (x + 95) * 31 / 196 + 18 * np.sqrt(1 + 0.135**2 + (31 / 196) ** 2)
+    path = world(placed, np.c_[x, np.zeros_like(x), z])
+    frame = Rotation.from_quat(goal[3:]).inv()
+    u, v, h = frame.apply(path - np.asarray(goal[:3]) * 1000).T
+    span = abs(u - 53) <= 24 + 18
+    if not span.any():
+        return 0.0
+    margin = min(34 - abs(v[span]).max(), h[span].min(), 78 - h[span].max()) - 18
+    return float(np.clip(margin / 4, 0, 1))
+
+
 def score(record, goals):
-    goal = goals["catch"]
-    gates = [(name, p) for name, points in RUN.items() for p in world(goal[name], points)]
-    tail = deque(maxlen=16)
-    current = best = 0
-    for f in record:
-        contact = touches(f)
-        tail.append((f["poses"], contact))
-        ball = contact.get("marble", set())
-        if "world" in ball or robot(ball) or any(robot(contact.get(k, ())) for k in ball):
-            current = 0
-        elif current < len(gates):
-            lane, p = gates[current]
-            if lane in ball and np.linalg.norm(1000 * np.asarray(f["poses"]["marble"][:3]) - p) < 27:
-                current += 1
-                best = max(best, current)
+    goal = goals["ready"]
+    # The only history used is the final half-second of release and stability.
+    frames = deque(record, maxlen=16)
+    tail = [(f["poses"], touches(f)) for f in frames]
 
     def supported(name, *supports):
         cs = [c.get(name, set()) for _, c in tail]
-        return (
-            len(cs) == 16 and not any(map(robot, cs)) and all(sum(k in v for v in cs) >= 13 for k in supports)
-        )
+        if len(cs) < 16 or any(map(robot, cs)):
+            return False
+        if name == "marble":
+            return all(not (v - set(supports)) for v in cs) and sum(bool(v) for v in cs) >= 13
+        # A side touch higher on a piece is not support at its base.
+        for support in supports:
+            bearing = 0
+            for f, contacts in zip(frames, cs):
+                if support in contacts and any(
+                    c["normal_N"] > 0.005
+                    and set(c["bodies"]) == {name, support}
+                    and abs(c["xyz"][2] - f["poses"][name][2]) < 0.0015
+                    for c in f["contacts"]
+                ):
+                    bearing += 1
+            if bearing < 13:
+                return False
+        return True
 
     def seat(name, target, *supports):
         if not supported(name, *supports):
@@ -79,10 +127,10 @@ def score(record, goals):
         if np.linalg.norm(actual - actual[-1], axis=-1).max() > 1.5:
             return 0.0
         choices = [marks]
-        if target in TRESTLES:
+        if target in TRESTLES or target.endswith("_step"):
             choices.append(marks * (-1, -1, 1))
         err = min(np.linalg.norm(actual - world(goal[target], m), axis=-1).max() for m in choices)
-        return float(np.clip((18 - err) / 13, 0, 1))
+        return fade(err, 5, 18)
 
     def splice(row):
         # The full-width nose must project >=6 mm into the socket, between both lips.
@@ -118,15 +166,38 @@ def score(record, goals):
         return dict(trestles=4 * (west + east), launch=8 * launch, bridge=8 * bridge, tenon=8 * joined)
 
     marks = max((frame_points(*TRESTLES), frame_points(*reversed(TRESTLES))), key=lambda d: sum(d.values()))
-    for name, weight in [("return_lane", 11), ("low", 8), ("high", 8), ("catcher", 6)]:
-        marks[name] = weight * seat(name, name, "world")
-    marks["roll"] = 5 * (best // 2)
-    ball_xyz = np.array([p["marble"][:3] for p, _ in tail]) * 1000
-    caught = (
-        current == len(gates)
-        and supported("marble", "catcher")
-        and np.linalg.norm(ball_xyz - ball_xyz[-1], axis=1).max() < 2
-        and np.linalg.norm(ball_xyz - 1000 * np.asarray(goal["marble"][:3]), axis=1).max() < 7
-    )
-    marks["finish"] = 5 if caught else 0
-    return dict(progress=float(sum(marks.values()) / 100), points=marks, sections=best // 2)
+    marks["return_lane"] = 11 * seat("return_lane", "return_lane", "world")
+    parts = list(RUN)
+    for i, target in enumerate(BENDS):
+        step = target + "_step"
+        support = seat(step, step, "world")
+        curve, parts[i + 2] = max((seat(name, target, step), name) for name in BENDS)
+        marks[target] = 8 * min(support, curve)
+    marks["catcher"] = 6 * seat("catcher", "catcher", "world")
+
+    # Each connection depends only on its own neighbours and their supports.
+    posed = tail[-1][0]
+    paths = [world(posed[k], RUN[k]) for k in parts]
+    weights = [
+        marks[k] / n
+        for k, n in zip(("launch", "bridge", "high", "low", "return_lane", "catcher"), (8, 8, 8, 8, 11, 6))
+    ]
+    for i, path in enumerate(paths):
+        if np.any(np.diff(path[:, 2]) >= 0):
+            weights[i] = 0.0
+    for i, name in enumerate(("splice", "entry", "turn", "exit", "outlet")):
+        fit = min(weights[i], weights[i + 1])
+        if i == 0:
+            fit = min(fit, marks["tenon"] / 8)
+        marks[name] = 5 * min(fit, joint(paths[i], paths[i + 1])) if fit else 0.0
+    passage = clearance(posed["return_lane"], goal["return_lane"]) if weights[4] else 0.0
+    marks["crossing"] = 5 * min(weights[4], marks["tenon"] / 8, passage)
+
+    marks["marble"] = 0.0
+    if supported("marble", "launch_lane") and marks["launch"]:
+        centres = np.array([row["marble"][:3] for row, _ in tail]) * 1000
+        rest = [world(row["launch_lane"], [-46, 0, 71.26]) for row, _ in tail]
+        err = np.linalg.norm(centres - rest, axis=1).max()
+        if np.linalg.norm(centres - centres[-1], axis=1).max() < 2:
+            marks["marble"] = 5 * min(marks["launch"] / 8, fade(err, 5, 20))
+    return dict(progress=float(sum(marks.values()) / 100), points=marks)
