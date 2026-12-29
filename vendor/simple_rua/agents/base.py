@@ -116,6 +116,7 @@ class Harness(ABC):
         self.cli_path = cli_path or os.environ["PATH"]
         self.stack, self.test_url = stack, test_url
         self.home = out / "trace/home"
+        self._version = None
 
     @classmethod
     def options(cls, model, effort):
@@ -134,8 +135,10 @@ class Harness(ABC):
                     XDG_CONFIG_HOME=str(self.home/".config"), XDG_CACHE_HOME=str(self.home/".cache"))
 
     def version(self):
-        return subprocess.check_output([self.name, "--version"], cwd=self.out / "work",
-                                       env=self.environment(), text=True).strip()
+        if self._version is None:
+            self._version = subprocess.check_output([self.name, "--version"], cwd=self.out / "work",
+                                                    env=self.environment(), text=True).strip()
+        return self._version
 
     def robot(self, opening: Opening):
         args = [*host.MCP_FLAGS, "-B", "-m", "simple_rua.tools.robot", str(self.out), *opening.tools]
@@ -226,6 +229,41 @@ class Harness(ABC):
     @staticmethod
     def shutdown_warning(first, info, code):
         return False
+
+
+class ProbedHarness(Harness):
+    """Native clients that write scoped call IDs and one receipt per finished attempt."""
+
+    def collect_evidence(self):
+        ev = self.evaluation
+        ev.read_probe(ev.trace / f"{self.name}-probe.jsonl")
+
+    @classmethod
+    def _rows(cls, trace):
+        path = trace / f"{cls.name}-requests.jsonl"
+        if path.exists():
+            with path.open() as stream:
+                for line in stream:
+                    if not line.endswith("\n"):
+                        raise ValueError(f"Truncated {cls.name} provider receipt")
+                    yield json.loads(line)
+
+    def checked_probe(self, timed_out, *, submitted=True):
+        ev = self.evaluation
+        attempts = ev.requests()
+        if not timed_out:
+            last = ev.ends.get(attempts[-1].id) if attempts else None
+            if not submitted or not last or not last.final or len(attempts) != len(ev.ends):
+                ev.failures.add(f"missing_{self.name}_submission")
+            keys = {(rid, cid) for rid, end in ev.ends.items() for cid in end.calls}
+            if (keys != ev.deliveries.keys() or len(keys) != len(ev.bindings)
+                    or keys != {v[:2] for v in ev.bindings.values()}):
+                ev.failures.add(f"incomplete_{self.name}_tools")
+        rows = list(self._rows(ev.trace))
+        expected = [(r.id, r.start_ns, r.end_ns, r.status, self.model) for r in attempts if r.end_ns is not None]
+        if not rows or [(r["id"], r["start_ns"], r["end_ns"], r["status"], r["model"]) for r in rows] != expected:
+            ev.failures.add(f"invalid_{self.name}_receipts")
+        return attempts, rows
 
 
 def stream_json_submitted(event):

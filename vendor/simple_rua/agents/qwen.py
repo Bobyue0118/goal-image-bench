@@ -4,8 +4,8 @@ import json
 import os
 from urllib.parse import urlsplit
 
-from .adapter import AllOf, InferenceEnd, ToolResult
-from .base import Harness, Launch, ModelRequest, Opening, stream_json_events, stream_json_submitted
+from .adapter import all_results, serial_after_end
+from .base import Launch, ModelRequest, Opening, ProbedHarness, stream_json_events, stream_json_submitted
 from .node_probe import node_probe
 
 _VERSION = "0.34.0"
@@ -23,7 +23,7 @@ _TOOL_FLAGS = [
 ]
 
 
-class Qwen(Harness):
+class Qwen(ProbedHarness):
     name = "qwen"
     session_env = ("DASHSCOPE_API_KEY", "QWEN_BASE_URL")
     events = staticmethod(stream_json_events)
@@ -66,15 +66,8 @@ class Qwen(Harness):
                 or set(json.loads(argv[9])["mcpServers"]) != {"robot"} or effort is not None):
             raise ValueError("Unexpected Qwen Code invocation")
 
-    def dispatch_condition(self, call, history):
-        end = InferenceEnd(call.request_id)
-        return AllOf(end, ToolResult(history[-1].call_id)) if history else end
-
-    def resume_condition(self, inference, history):
-        return AllOf(*(ToolResult(c.call_id) for c in history))
-
-    def collect_evidence(self):
-        self.evaluation.read_probe(self.evaluation.trace / "qwen-probe.jsonl")
+    dispatch_condition = staticmethod(serial_after_end)
+    resume_condition = staticmethod(all_results)
 
     @staticmethod
     def valid_submission(event):
@@ -109,12 +102,9 @@ class Qwen(Harness):
 
     @classmethod
     def model_requests(cls, trace):
-        path = trace / "qwen-requests.jsonl"
-        if path.exists():
-            with path.open() as stream:
-                for row in map(json.loads, stream):
-                    row.pop("tier", None)
-                    yield ModelRequest(**row)
+        for row in cls._rows(trace):
+            row.pop("tier", None)
+            yield ModelRequest(**row)
 
     @classmethod
     def native_usage(cls, trace):
@@ -126,24 +116,9 @@ class Qwen(Harness):
 
     def receipts(self, timed_out):
         ev = self.evaluation
-        path = ev.trace / "qwen-requests.jsonl"
-        if not path.is_file() or not self.session_id:
+        if not self.session_id:
             ev.failures.add("missing_qwen_session")
             return []
-        attempts = ev.requests()
-        if not timed_out:
-            if (not attempts or not self.final_seen or not ev.ends.get(attempts[-1].id)
-                    or not ev.ends[attempts[-1].id].final or len(ev.ends) != len(attempts)):
-                ev.failures.add("missing_qwen_submission")
-            calls = {(e.request_id, c) for e in ev.ends.values() for c in e.calls}
-            if (calls != set(ev.deliveries) or len(calls) != len(ev.bindings)
-                    or calls != {t[:2] for t in ev.bindings.values()}):
-                ev.failures.add("missing_qwen_rpc")
-        raw = path.read_text()
-        rows = [json.loads(line) for line in raw.splitlines()]
-        expected = [(r.id, r.start_ns, r.end_ns, r.status) for r in attempts if r.end_ns is not None]
-        if (not raw.endswith("\n") or any(r["model"] != self.model for r in rows)
-                or [(r["id"], r["start_ns"], r["end_ns"], r["status"]) for r in rows] != expected):
-            ev.failures.add("invalid_qwen_receipts")
+        _, rows = self.checked_probe(timed_out, submitted=self.final_seen)
         return [dict(request=r["id"], model=r["model"], effort=None, effort_source="invocation",
                      tier=r.get("tier"), timing_source=r["timing_source"]) for r in rows if r["status"] == "completed"]

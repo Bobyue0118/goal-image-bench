@@ -4,12 +4,13 @@ import os
 from pathlib import Path
 import sys
 
-from .adapter import AllOf, InferenceEnd, ToolResult
-from .base import Harness, Launch, ModelRequest, Opening
+from .adapter import InferenceEnd, all_results
+from .base import Launch, ModelRequest, Opening, ProbedHarness
 
 
-class OpenCode(Harness):
+class OpenCode(ProbedHarness):
     name = "opencode"
+    stopped = False
 
     audited = adapter_v1 = True
 
@@ -17,8 +18,7 @@ class OpenCode(Harness):
         # OpenCode's Chat parser releases its accepted calls together on stream termination.
         return InferenceEnd(call.request_id)
 
-    def resume_condition(self, inference, history):
-        return AllOf(*(ToolResult(c.call_id) for c in history))
+    resume_condition = staticmethod(all_results)
 
     def configure_evaluation(self, launch):
         if not self.evaluation.v1:
@@ -26,7 +26,6 @@ class OpenCode(Harness):
         if sys.platform != "linux" or self.version() != "opencode v2.6.3":
             raise ValueError("OpenCode timing requires Linux and opencode v2.6.3")
         self.attempts = []
-        self.stopped = False
         plugins = self.home / ".config/opencode/plugins"
         plugins.mkdir()
         (plugins / "gib.js").write_bytes(Path(__file__).with_name("opencode_probe.js").read_bytes())
@@ -34,9 +33,6 @@ class OpenCode(Harness):
                           GIB_OPENCODE_REQUESTS=str(self.evaluation.probe_file("opencode-requests.jsonl")),
                           GIB_OPENCODE_PROBE=str(self.evaluation.probe_file("opencode-probe.jsonl")))
         return launch
-
-    def collect_evidence(self):
-        self.evaluation.read_probe(self.evaluation.trace / "opencode-probe.jsonl")
 
     def provider_start(self, request_id, at_ns, body):
         # The private relay independently validates the outbound model and tool surface.
@@ -49,21 +45,10 @@ class OpenCode(Harness):
         ev = self.evaluation
         if not ev.v1:
             return super().receipts(timed_out)
-        rows = ev.requests()
+        rows, _ = self.checked_probe(timed_out, submitted=self.stopped)
         if not rows or len(rows) != len(self.attempts):
             ev.failures.add("missing_opencode_attempt")
             return []
-        if not timed_out and not (self.stopped and ev.ends.get(rows[-1].id) and ev.ends[rows[-1].id].final):
-            ev.failures.add("missing_opencode_submission")
-        native = list(self.model_requests(ev.trace))
-        expected = [(r.id, r.start_ns, r.end_ns, r.status, self.model) for r in rows if r.end_ns is not None]
-        if [(r.id, r.start_ns, r.end_ns, r.status, r.model) for r in native] != expected:
-            ev.failures.add("inconsistent_opencode_receipts")
-        if not timed_out:
-            keys = {(rid, cid) for rid, end in ev.ends.items() for cid in end.calls}
-            if (set(ev.deliveries) != keys or len(ev.bindings) != len(keys)
-                    or {v[:2] for v in ev.bindings.values()} != keys):
-                ev.failures.add("incomplete_opencode_tools")
         receipts = []
         for row, (sent, slug) in zip(rows, self.attempts, strict=True):
             if (slug != self.model.split("/", 1)[1] or row.start_ns > sent
@@ -110,13 +95,8 @@ class OpenCode(Harness):
     @classmethod
     def model_requests(cls, trace):
         if (trace / "adapter.json").exists():
-            path = trace / "opencode-requests.jsonl"
-            if path.exists():
-                with path.open() as stream:
-                    for line in stream:
-                        if not line.endswith("\n"):
-                            raise ValueError("Truncated OpenCode model receipt")
-                        yield ModelRequest(**json.loads(line))
+            for row in cls._rows(trace):
+                yield ModelRequest(**row)
         elif (trace / "opencode-provider.jsonl").exists():
             from .transport import requests
             yield from requests(trace, cls.name)

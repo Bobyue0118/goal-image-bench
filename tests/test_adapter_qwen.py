@@ -320,7 +320,7 @@ class QwenAdapter(unittest.TestCase):
         with self.assertRaisesRegex(MissingEvidence, "delivery"):
             source.save(ev.trace, end.at)
         agent.receipts(False)
-        self.assertIn("missing_qwen_rpc", ev.failures)
+        self.assertIn("incomplete_qwen_tools", ev.failures)
         path = ev.trace / "qwen-requests.jsonl"
         path.write_text(path.read_text().replace(agent.model, "other-model"))
         agent.receipts(False)

@@ -8,7 +8,7 @@ from dataclasses import replace
 from simple_rua import PACKAGE
 from simple_rua.recording.decisions import MissingEvidence
 from simple_rua.system import host
-from .adapter import AllOf, Immediate, ToolResult
+from .adapter import all_results, serial_streaming
 from .base import ROBOT_TIMEOUT_S, Harness, Launch, Opening
 
 
@@ -88,12 +88,8 @@ class Codex(Harness):
     probe_stderr = True
     mcp_id_key = "callId"
 
-    def dispatch_condition(self, call, history):
-        # Direct robot tools have no readOnlyHint or parallel-server opt-in.
-        return ToolResult(history[-1].call_id) if history else Immediate()
-
-    def resume_condition(self, inference, history):
-        return AllOf(*(ToolResult(c.call_id) for c in history))
+    dispatch_condition = staticmethod(serial_streaming)
+    resume_condition = staticmethod(all_results)
 
     def collect_evidence(self):
         if not hasattr(self, "probe"):
@@ -181,7 +177,7 @@ class Codex(Harness):
         evidence = getattr(self, "evaluation", None)
         if evidence:
             # Export promptly even while an early tool is blocking the CLI.
-            launch.env.update(OTEL_BSP_SCHEDULE_DELAY="5", OTEL_BLRP_SCHEDULE_DELAY="5")
+            launch.env.update(OTEL_BSP_SCHEDULE_DELAY="50", OTEL_BLRP_SCHEDULE_DELAY="50")
         if evidence and evidence.v1:
             from .codex_probe import CodexProbe, select_v1
             self.probe = CodexProbe(evidence, self.version())

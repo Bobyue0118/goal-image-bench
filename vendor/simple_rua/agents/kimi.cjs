@@ -60,13 +60,9 @@ function finish(outcome, calls) {
         calls.some((c, i) => !tools.includes(c.name) || active.ids.get(i) !== c.id))
       fail('Unexpected Kimi tool or ambiguous provider call identity')
     const native = outcome.usage
-    if (!usage || !native || (native.source ?? 'remote') !== 'remote' ||
-        Object.values(usage).some(n => !Number.isSafeInteger(n) || n < 0))
-      fail('Missing Kimi provider usage')
-    row.native_usage = { input_tokens: native.inputOther + (native.inputCacheRead ?? 0) + native.inputCacheCreation,
-                         output_tokens: native.output }
-    if (usage.input_tokens !== row.native_usage.input_tokens || usage.output_tokens !== row.native_usage.output_tokens)
-      fail('Kimi usage differs from provider receipts')
+    if (native && (native.source ?? 'remote') === 'remote')
+      row.native_usage = { input_tokens: native.inputOther + (native.inputCacheRead ?? 0) + native.inputCacheCreation,
+                           output_tokens: native.output }
     batch = ids
   }
   fs.writeSync(receipts, JSON.stringify(row, (_, v) => typeof v === 'bigint' ? JSON.rawJSON(v.toString()) : v) + '\n')

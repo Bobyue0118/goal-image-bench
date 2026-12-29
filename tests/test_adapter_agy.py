@@ -237,6 +237,13 @@ class AntigravityAdapter(unittest.TestCase):
                 dict(generationConfig=dict(thinkingConfig=dict(thinkingLevel="LOW"))),
             )
 
+    def test_missing_usage_does_not_change_the_tool_batch(self):
+        data = response("id")
+        original = completion(data, MODEL)
+        missing = completion(data.replace(b"usageMetadata", b"unreported"), MODEL)
+        self.assertEqual(missing[:2], original[:2])
+        self.assertEqual(missing[2], {})
+
     def test_interrupted_cli_cannot_submit(self):
         self.emit()
         self.ev.observe(dict(event="result", result=dict(status="ERROR", finished_reason="interrupted")), 45)

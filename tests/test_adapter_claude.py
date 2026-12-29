@@ -324,6 +324,8 @@ class ClaudeAdapter(unittest.TestCase):
             NO_PROXY="127.0.0.1,localhost", HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1"
         )
         self.assertEqual(launch.env["ANTHROPIC_API_KEY"], "local-fixture")
+        self.assertNotIn("--include-partial-messages", launch.argv)
+        self.assertNotIn("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", launch.env)
         self.assertTrue(launch.env["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:"))
         trace = self.root / "trace"
         spec = SimpleNamespace(fps=30, metadata={"host_timing": 2}, tools=(), goals=(), get_robot_spec=dict)
@@ -361,3 +363,7 @@ class ClaudeAdapter(unittest.TestCase):
         audit = self.ev.audit()
         self.assertFalse(audit["failures"])
         self.assertEqual([r["status"] for r in audit["receipts"]], ["failed", "completed", "completed"])
+        records = list(self.agent.model_requests(trace))
+        self.assertEqual([r.end_ns for r in records], [retry.end_ns, a.end_ns, b.end_ns])
+        self.assertEqual([r.usage["output_tokens"] for r in records[1:]], [10, 10])
+        self.assertFalse((trace / "claude-timing.jsonl").exists())

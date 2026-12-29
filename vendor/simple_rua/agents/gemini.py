@@ -112,14 +112,20 @@ def completion(stream, model):
                 calls.append((fn.get("id"), fn["name"]))
             elif "text" not in part:
                 raise ValueError("Unsupported Gemini response part")
-    if stop != "STOP" or not usage:
-        raise ValueError("Missing Gemini STOP or usage evidence")
+    if stop != "STOP":
+        raise ValueError("Missing Gemini STOP")
+    return response_id, calls, counters(usage)
+
+
+def counters(usage):
+    # Token statistics can be partial even for an unambiguous completed response.
+    if not isinstance(usage, dict):
+        return {}
     cache = usage.get("cachedContentTokenCount", 0)
     thinking = usage.get("thoughtsTokenCount", 0)
-    inputs = usage["promptTokenCount"] - cache
-    outputs = usage["candidatesTokenCount"] + thinking
-    if (any(type(n) is not int or n < 0 for n in (cache, thinking, inputs, outputs))
-            or inputs + outputs + cache != usage["totalTokenCount"]):
-        raise ValueError("Inconsistent Gemini token counters")
-    return response_id, calls, dict(input_tokens=inputs, output_tokens=outputs, thinking_tokens=thinking,
-                                    cache_read_tokens=cache, total_tokens=inputs + outputs)
+    prompt, answer = usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
+    if any(type(n) is not int or n < 0 for n in (prompt, answer, cache, thinking)) or prompt < cache:
+        return {}
+    inputs, outputs = prompt - cache, answer + thinking
+    return dict(input_tokens=inputs, output_tokens=outputs, thinking_tokens=thinking,
+                cache_read_tokens=cache, total_tokens=inputs + outputs)

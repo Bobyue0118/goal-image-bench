@@ -31,6 +31,9 @@ def select(packet):
                 model = next((v["value"].get("stringValue") for v in attrs if v["key"] == "model"), None)
                 usage = {COUNTS[v["key"]]: int(v["value"]["intValue"])
                          for v in attrs if v["key"] in COUNTS}
+                # Only the terminal handle_responses span marks consumption.
+                if span["name"] == "handle_responses" and not usage:
+                    continue
                 yield dict(name=span["name"], trace=span["traceId"], span=span["spanId"],
                            parent=span.get("parentSpanId"), start=int(span["startTimeUnixNano"]),
                            end=int(span["endTimeUnixNano"]), usage=usage, model=model)

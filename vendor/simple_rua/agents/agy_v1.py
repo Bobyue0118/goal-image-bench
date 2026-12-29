@@ -11,21 +11,16 @@ import json
 import re
 
 from simple_rua.recording.decisions import MissingEvidence
-from .adapter import AllOf, InferenceEnd, InferenceEnded, InferenceStarted, ToolCallEmitted, ToolResult
+from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted, all_results, serial_after_end
+from .evidence import appended
 from .gemini import completion, model_slug
 
 
 class GeminiAdapter:
     adapter_v1 = True
 
-    @staticmethod
-    def dispatch_condition(call, history):
-        end = InferenceEnd(call.request_id)
-        return AllOf(end, ToolResult(history[-1].call_id)) if history else end
-
-    @staticmethod
-    def resume_condition(inference, history):
-        return AllOf(*(ToolResult(c.call_id) for c in history))
+    dispatch_condition = staticmethod(serial_after_end)
+    resume_condition = staticmethod(all_results)
 
     @property
     def probe(self):
@@ -87,7 +82,7 @@ class GeminiAdapter:
                 return
             response_id, calls, usage = completion(self.stream, self.model)
             self.stream.clear()
-            self.steps.append(("agent_response", usage))
+            self.steps.append(("agent_response", None))
             self.native_ids = set()
             keys = []
             for index, (native_id, name) in enumerate(calls):
@@ -138,16 +133,11 @@ class GeminiAdapter:
 
     def collect_evidence(self):
         # Hooks close the append-only record before returning to the CLI.
-        self._require(self.probe.is_file(), "Missing Antigravity hook recording")
-        with self.probe.open("rb") as stream:
-            self._require(stream.seek(0, 2) >= self.offset, "Truncated Antigravity hooks")
-            stream.seek(self.offset)
-            while line := stream.readline(65537):
-                self._require(len(line) <= 65536, "Oversized Antigravity hook")
-                if not line.endswith(b"\n"):
-                    break
-                self._hook(json.loads(line))
-                self.offset = stream.tell()
+        for pos, line in appended(self.probe, self.offset):
+            if not line.endswith(b"\n"):
+                break
+            self._hook(json.loads(line))
+            self.offset = pos
 
     def observe_rpc(self, meta, rpc_id, at_ns):
         self.collect_evidence()
@@ -175,7 +165,7 @@ class GeminiAdapter:
                 kind = s["step_type"]
                 if s["state"] in ("DONE", "ERROR"):
                     self._require(kind == "tool" or s["state"] == "DONE", "Failed Antigravity response")
-                    evidence = s.get("tool_name") if kind == "tool" else s.get("usage")
+                    evidence = s.get("tool_name") if kind == "tool" else None
                     i = s["step_index"]
                     self._require(self.native.setdefault(i, (kind, evidence)) == (kind, evidence),
                                   "Conflicting Antigravity step")
@@ -190,9 +180,6 @@ class GeminiAdapter:
                               and self.offset == self.probe.stat().st_size
                               and result.get("num_turns") == 1 and self.native == dict(enumerate(self.steps)),
                               "Incomplete Antigravity submission or conflicting native evidence")
-                totals = {k: sum(data[k] for kind, data in self.steps if kind == "agent_response")
-                          for k in ("input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens")}
-                self._require(result.get("usage") == totals, "Antigravity usage mismatch")
                 self.last_end = replace(self.last_end, final=True)
                 ev.emit(self.last_end)
 

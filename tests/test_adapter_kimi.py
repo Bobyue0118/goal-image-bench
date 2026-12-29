@@ -63,7 +63,7 @@ class KimiPolicy(unittest.TestCase):
         ev.bind("a", 4, 6, request_id="req")
         self.assertEqual(
             set(ev.audit()["failures"]),
-            {"missing_kimi_submission", "incomplete_kimi_tools", "incomplete_kimi_evidence"},
+            {"missing_kimi_submission", "incomplete_kimi_tools", "invalid_kimi_receipts"},
         )
 
     @staticmethod

@@ -12,7 +12,7 @@ import re
 from simple_rua.recording.decisions import MissingEvidence
 from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
 from .codex_timing import DISCONNECT, select
-from .evidence import calibrate, put, utc_ns
+from .evidence import appended, calibrate, put, utc_ns
 
 
 def _fields(row):
@@ -114,20 +114,15 @@ class CodexProbe:
             self.pending.append(key)
 
     def _drain(self):
-        if not self.path.exists() and not self.pos:
+        path = self.path
+        if not self.pos and not path.exists():
             return
-        with self.path.open("rb") as f:
-            if f.seek(0, 2) < self.pos:
-                raise MissingEvidence("Truncated Codex event stream")
-            f.seek(self.pos)
-            while line := f.readline(65537):
-                if len(line) > 65536:
-                    raise MissingEvidence("Oversize Codex event")
-                if not line.endswith(b"\n"):
-                    break
-                if b"codex_otel.trace_safe:" in line:
-                    self._line(line.decode())
-                self.pos = f.tell()
+        for pos, line in appended(path, self.pos):
+            if not line.endswith(b"\n"):
+                break
+            if b"codex_otel.trace_safe:" in line:
+                self._line(line.decode())
+            self.pos = pos
 
     def _batch(self, batch):
         # CLOCK_MONOTONIC and CLOCK_REALTIME run at the same rate on this host.

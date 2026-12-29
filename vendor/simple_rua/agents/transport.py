@@ -46,7 +46,7 @@ def relay(agent, base, prepare, auth_header):
                 payload = json.dumps(body).encode()
                 remote = (HTTPConnection if local else HTTPSConnection)(target.hostname, target.port, timeout=90)
                 try:
-                    if evidence:
+                    if evidence and not v1:
                         evidence.begin_request()
                     start = time.monotonic_ns()
                     request_id = f"request-{start}"
@@ -71,7 +71,7 @@ def relay(agent, base, prepare, auth_header):
                     if usage:
                         row["usage"] = usage
                     print(json.dumps(row), file=stream, flush=True)
-                    if evidence:
+                    if evidence and not v1:
                         evidence.end_request(ModelRequest(**row))
                 finally:
                     remote.close()

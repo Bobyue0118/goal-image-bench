@@ -44,6 +44,21 @@ def put(table, key, value):
         raise MissingEvidence(f"Conflicting adapter records for {key!r}")
 
 
+def appended(path, offset):
+    """Read only growing files. Leave a partial final line for the next snapshot."""
+    size = path.stat().st_size
+    if size < offset:
+        raise MissingEvidence("Adapter probe was truncated")
+    if size == offset:
+        return
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        while line := stream.readline(65537):
+            if len(line) > 65536:
+                raise MissingEvidence("Oversized adapter record")
+            yield stream.tell(), line
+
+
 class AdapterEvidence:
     """Collectors can report facts late. Never backdate evidence to its receipt time."""
 
@@ -177,42 +192,35 @@ class AdapterEvidence:
         with self.condition:
             try:
                 source = self.probe_source(path)
-                if not source.exists() and path not in self._offsets:
+                if path not in self._offsets and not source.exists():
                     return
-                with source.open("rb") as stream:
-                    pos = self._offsets.get(path, 0)
-                    if stream.seek(0, 2) < pos:
-                        raise MissingEvidence("Adapter probe was truncated")
-                    stream.seek(pos)
+                for pos, line in appended(source, self._offsets.get(path, 0)):
                     self._pending.discard(path)
-                    while line := stream.readline(65537):
-                        if len(line) > 65536:
-                            raise MissingEvidence("Oversized adapter record")
-                        if not line.endswith(b"\n"):
-                            self._pending.add(path)
-                            break
-                        data = json.loads(line)
-                        kind = data.pop("kind")
-                        if journal:
-                            ns(data.pop("recorded_ns"))
-                        if kind == "end":
-                            if not isinstance(data["calls"], list):
-                                raise MissingEvidence("Expected an array of call IDs")
-                            data["calls"] = tuple(data["calls"])
-                        if kind in EVENTS:
-                            self.emit(EVENTS[kind](**data))
-                        elif kind == "bind":
-                            self.bind(**data)
-                        elif kind == "delivered":
-                            self.delivered(**data)
-                        elif journal and kind in ("ingress", "returned"):
-                            rows = self.ingress if kind == "ingress" else self.returned
-                            put(rows, rpc(data["rpc_id"]), ns(data["at_ns"]))
-                        elif kind == "error":
-                            raise MissingEvidence(data["reason"])
-                        else:
-                            raise MissingEvidence(f"Unknown adapter record {kind!r}")
-                        self._offsets[path] = stream.tell()
+                    if not line.endswith(b"\n"):
+                        self._pending.add(path)
+                        break
+                    data = json.loads(line)
+                    kind = data.pop("kind")
+                    if journal:
+                        ns(data.pop("recorded_ns"))
+                    if kind == "end":
+                        if not isinstance(data["calls"], list):
+                            raise MissingEvidence("Expected an array of call IDs")
+                        data["calls"] = tuple(data["calls"])
+                    if kind in EVENTS:
+                        self.emit(EVENTS[kind](**data))
+                    elif kind == "bind":
+                        self.bind(**data)
+                    elif kind == "delivered":
+                        self.delivered(**data)
+                    elif journal and kind in ("ingress", "returned"):
+                        rows = self.ingress if kind == "ingress" else self.returned
+                        put(rows, rpc(data["rpc_id"]), ns(data["at_ns"]))
+                    elif kind == "error":
+                        raise MissingEvidence(data["reason"])
+                    else:
+                        raise MissingEvidence(f"Unknown adapter record {kind!r}")
+                    self._offsets[path] = pos
             except Exception as exc:
                 self.fail(exc)
                 raise MissingEvidence(f"Invalid {path.name}: {exc}") from exc

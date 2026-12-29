@@ -153,6 +153,7 @@ class Stream:
     def __init__(self, transcript, rid):
         self.trace, self.id = transcript, rid
         self.calls = []
+        self.usage = {}
         self.message = self.block = self.reason = None
         self.index = 0
         self.stopped = False
@@ -170,6 +171,7 @@ class Stream:
                 raise ClaudeError("Invalid Claude message")
             self.message = m["id"]
             self.trace.messages.add(self.message)
+            self.usage.update(self.trace.agent.counters(m.get("usage") or {}))
         elif not self.message:
             raise ClaudeError("Missing Claude message_start")
         elif kind == "content_block_start":
@@ -203,6 +205,7 @@ class Stream:
             self.block = None
         elif kind == "message_delta":
             self.reason = obj["delta"].get("stop_reason") or self.reason
+            self.usage.update(self.trace.agent.counters(obj.get("usage") or {}))
         elif kind == "message_stop":
             if self.block is not None or self.reason != ("tool_use" if self.calls else "end_turn"):
                 raise ClaudeError("Truncated or unsupported Claude stop")
@@ -286,7 +289,8 @@ def messages(agent, launch):
                 stream = agent.transcript.begin(decode_json(raw, "request"))
                 headers = {k: v for k, v in self.headers.items() if k.lower() not in
                            ("host", "connection", "accept-encoding", "transfer-encoding")}
-                evidence.emit(InferenceStarted(stream.id, time.monotonic_ns()))
+                start = time.monotonic_ns()
+                evidence.emit(InferenceStarted(stream.id, start))
                 conn.request("POST", self.path[len(route):], raw, headers)
                 with conn.getresponse() as response:
                     self.send_response(response.status)
@@ -304,6 +308,10 @@ def messages(agent, launch):
                         raise ClaudeError("Unsupported Claude SSE encoding")
                     else:
                         forward(response, self.wfile, stream)
+                    end = evidence.ends[stream.id]
+                    row = dict(id=stream.id, start_ns=start, end_ns=end.at_ns, status=end.outcome,
+                               model=agent.model, usage=stream.usage, timing_source="claude.messages")
+                    print(json.dumps(row), file=receipts, flush=True)
             except Exception as exc:
                 conn.close()
                 evidence.fail(str(exc) if isinstance(exc, ClaudeError) else
@@ -313,7 +321,8 @@ def messages(agent, launch):
             finally:
                 active.release()
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with ((agent.out / "trace/claude-provider.jsonl").open("x") as receipts,
+          ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server):
         thread = Thread(target=server.serve_forever, args=(.05,), daemon=True)
         thread.start()
         try:

@@ -66,6 +66,21 @@ Condition = Immediate | InferenceEnd | ToolResult | AllOf | AnyOf
 Event = InferenceStarted | ToolCallEmitted | InferenceEnded
 
 
+def serial_streaming(call, history):
+    """An emitted call can run as soon as the previous result arrives."""
+    return ToolResult(history[-1].call_id) if history else Immediate()
+
+
+def serial_after_end(call, history):
+    """The native client drains its response before dispatching a serial batch."""
+    end = InferenceEnd(call.request_id)
+    return AllOf(end, ToolResult(history[-1].call_id)) if history else end
+
+
+def all_results(inference, history):
+    return AllOf(*(ToolResult(call.call_id) for call in history))
+
+
 @runtime_checkable
 class Synchronization(Protocol):
     """The complete policy surface. History never includes a future command."""

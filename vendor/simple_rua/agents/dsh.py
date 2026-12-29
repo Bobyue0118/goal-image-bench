@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 
 from simple_rua.system import host
-from .adapter import AllOf, InferenceEnd, ToolResult
-from .base import ROBOT_TIMEOUT_S, Harness, Launch, ModelRequest, Opening
+from .adapter import all_results, serial_after_end
+from .base import ROBOT_TIMEOUT_S, Launch, ModelRequest, Opening, ProbedHarness
 from .node_probe import node_probe
 
 
@@ -27,21 +27,14 @@ def _usage(tokens):
     return {out: tokens[key] for key, out in fields.items() if key in tokens}
 
 
-class DeepSeek(Harness):
+class DeepSeek(ProbedHarness):
     name = "dsh"
     session_env = ("DEEPSEEK_API_KEY",)
     audited = adapter_v1 = True
     efforts = ("off", "low", "high", "max")
 
-    @staticmethod
-    def dispatch_condition(call, history):
-        # DSH orders the batch after stream completion. MCP tools are exclusive.
-        end = InferenceEnd(call.request_id)
-        return AllOf(end, ToolResult(history[-1].call_id)) if history else end
-
-    @staticmethod
-    def resume_condition(inference, history):
-        return AllOf(*(ToolResult(c.call_id) for c in history))
+    dispatch_condition = staticmethod(serial_after_end)
+    resume_condition = staticmethod(all_results)
 
     def prepare(self, opening: Opening) -> Launch:
         env = self.environment()
@@ -82,9 +75,6 @@ class DeepSeek(Harness):
                 or Path(argv[3]).name != "robot.patch.yml" or argv[4:7] != ["--json", "--approval-policy", "never"]):
             raise ValueError("Expected the restricted DSH headless profile")
 
-    def collect_evidence(self):
-        self.evaluation.read_probe(self.evaluation.trace / "dsh-probe.jsonl")
-
     @staticmethod
     def _submitted_v1(event):
         return event.get("type") == "final" and event.get("reason") == {"kind": "completed"}
@@ -122,15 +112,12 @@ class DeepSeek(Harness):
 
     @classmethod
     def model_requests(cls, trace):
-        path = trace / "dsh-requests.jsonl"
-        if path.is_file():
-            with path.open() as src:
-                for row in map(json.loads, src):
-                    row.pop("effective_effort")
-                    row.pop("response_model", None)
-                    row.pop("tier", None)
-                    row["usage"] = _usage(row["usage"])
-                    yield ModelRequest(**row)
+        for row in cls._rows(trace):
+            row.pop("effective_effort")
+            row.pop("response_model", None)
+            row.pop("tier", None)
+            row["usage"] = _usage(row.get("usage") or {})
+            yield ModelRequest(**row)
 
     @classmethod
     def native_usage(cls, trace):
@@ -145,29 +132,10 @@ class DeepSeek(Harness):
         ev = self.evaluation
         if self.unavailable is not None:
             ev.failures.add("unconfirmed_dsh_rejection")
-        attempts = ev.requests()
-        if not timed_out:
-            if (not self.final or not attempts or len(ev.ends) != len(attempts)
-                    or not ev.ends.get(attempts[-1].id) or not ev.ends[attempts[-1].id].final):
-                ev.failures.add("missing_dsh_submission")
-            keys = {(r.id, c) for r in attempts if r.id in ev.ends for c in ev.ends[r.id].calls}
-            if (ev.deliveries.keys() != keys or len(ev.bindings) != len(keys)
-                    or {v[:2] for v in ev.bindings.values()} != keys):
-                ev.failures.add("incomplete_dsh_tools")
-        path = ev.trace / "dsh-requests.jsonl"
-        if not path.is_file():
-            ev.failures.add("missing_dsh_receipts")
-            return []
-        raw = path.read_text()
-        rows = [json.loads(line) for line in raw.splitlines()]
-        expected = [(r.id, r.start_ns, r.end_ns, r.status) for r in attempts if r.end_ns is not None]
-        if not rows or not raw.endswith("\n") or [
-            (r["id"], r["start_ns"], r["end_ns"], r["status"]) for r in rows
-        ] != expected:
-            ev.failures.add("dsh_attempt_mismatch")
+        _, rows = self.checked_probe(timed_out, submitted=self.final)
         result = []
         for row in rows:
-            if (row["model"] != self.model or row["effective_effort"] != (self.effort or "high")
+            if (row["effective_effort"] != (self.effort or "high")
                     or row["status"] == "completed" and row.get("response_model") != self.model):
                 ev.failures.add("unexpected_model_or_effort")
             if row.get("tier") not in (None, "standard"):

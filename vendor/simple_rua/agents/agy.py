@@ -24,7 +24,7 @@ class Antigravity(GeminiAdapter, Harness):
         ev = self.evaluation
         if ev.v1:
             self.observe_native(event)
-        if event.get("step_update", {}).get("step_type") == "agent_response":
+        elif event.get("step_update", {}).get("step_type") == "agent_response":
             ev.changed()
         step = event.get("step_update", {})
         if step.get("step_type") == "tool":

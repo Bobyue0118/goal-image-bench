@@ -4,8 +4,8 @@ import os
 from decimal import Decimal
 from pathlib import Path
 
-from .adapter import AllOf, InferenceEnd, ToolResult
-from .base import Harness, Launch, ModelRequest, Opening
+from .adapter import all_results, serial_after_end
+from .base import Launch, ModelRequest, Opening, ProbedHarness
 from .node_probe import node_probe
 
 _VERSION = "2.11.1"
@@ -30,17 +30,13 @@ def _arguments(raw):
     return json.loads(raw, object_pairs_hook=unique, parse_int=number, parse_float=number, parse_constant=number)
 
 
-class Kimi(Harness):
+class Kimi(ProbedHarness):
     name = "kimi"
     session_env = ("MOONSHOT_API_KEY",)
     audited = adapter_v1 = True
 
-    def dispatch_condition(self, call, history):
-        end = InferenceEnd(call.request_id)
-        return AllOf(end, ToolResult(history[-1].call_id)) if history else end
-
-    def resume_condition(self, inference, history):
-        return AllOf(*(ToolResult(call.call_id) for call in history))
+    dispatch_condition = staticmethod(serial_after_end)
+    resume_condition = staticmethod(all_results)
 
     def prepare(self, opening: Opening):
         if hasattr(self, "evaluation") and not self.evaluation.v1:
@@ -118,19 +114,6 @@ class Kimi(Harness):
             del self._pending[cid]
             self._results.append(cid)
 
-    def collect_evidence(self):
-        self.evaluation.read_probe(self.out / "trace/kimi-probe.jsonl")
-
-    @classmethod
-    def _rows(cls, trace):
-        path = trace / "kimi-requests.jsonl"
-        if path.is_file():
-            with path.open() as stream:
-                for line in stream:
-                    if not line.endswith("\n"):
-                        raise ValueError("Truncated Kimi provider receipt")
-                    yield json.loads(line)
-
     @classmethod
     def model_requests(cls, trace):
         for row in cls._rows(trace):
@@ -141,27 +124,17 @@ class Kimi(Harness):
     def native_usage(cls, trace):
         for row in cls._rows(trace):
             if row["status"] == "completed":
-                yield row["native_usage"]
+                yield row.get("native_usage", {})
 
     def receipts(self, timed_out):
         ev = self.evaluation
-        attempts = ev.requests()
+        attempts, rows = self.checked_probe(timed_out)
         if not timed_out:
-            if (not attempts or len(attempts) != len(ev.ends) or not ev.ends.get(attempts[-1].id)
-                    or not ev.ends[attempts[-1].id].final):
-                ev.failures.add("missing_kimi_submission")
-            keys = [(r.id, c) for r in attempts if r.id in ev.ends for c in ev.ends[r.id].calls]
             calls = [(c.call_id, _PREFIX + c.tool) for r in attempts
                      for _, c in sorted(ev.calls.get(r.id, {}).items())]
-            if (self._pending or self._calls != calls or self._results != [c for _, c in keys]
-                    or set(ev.deliveries) != set(keys) or len(ev.bindings) != len(keys)
-                    or {v[:2] for v in ev.bindings.values()} != set(keys)):
+            if self._pending or self._calls != calls or self._results != [cid for cid, _ in calls]:
                 ev.failures.add("incomplete_kimi_tools")
-        rows = list(self.model_requests(ev.trace))
-        expected = [(r.id, r.start_ns, r.end_ns, r.status) for r in attempts if r.end_ns is not None]
-        if (not self._version_seen or not rows or any(r.model != self.model for r in rows)
-                or [(r.id, r.start_ns, r.end_ns, r.status) for r in rows] != expected):
-            ev.failures.add("incomplete_kimi_evidence")
-        return [dict(request=r.id, model=r.model, effort=None, effort_source="invocation",
-                     tier=None, timing_source=r.timing_source)
-                for r in rows if r.status == "completed"]
+        if not self._version_seen:
+            ev.failures.add("missing_kimi_version")
+        return [dict(request=r["id"], model=r["model"], effort=None, effort_source="invocation",
+                     tier=None, timing_source=r["timing_source"]) for r in rows if r["status"] == "completed"]

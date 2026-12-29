@@ -138,9 +138,13 @@ The next Claude request must contain the complete, ordered batch of tool results
 
 An argument error returned by the robot MCP server is a completed call. The server reports the rejected input under its original RPC identity before returning the native validation error. The call occupies its position in the stream and uses no actuator, camera or script time. A corrected request gets a new identity. A missing RPC or broken connection cannot stand in for a rejection.
 
+DeepSeek Harness resolves its tool list before dispatch. Use that ordered list at the end of the response. When the client rejects an unknown tool locally, require its matching `UNKNOWN_TOOL` result and verify that the tool never ran. The elapsed client time remains on the agent clock. Only executable robot calls enter the queue.
+
+Token usage is a separate diagnostic. A missing counter or a difference between two totals can make a usage report partial or inconsistent. It cannot change a dispatch time or invalidate a score. If the client uses a particular marker to distinguish real inference from prewarming or to establish the end of a response, that marker remains required.
+
 ## 6. Conformance
 
-Use isolated CLI homes, synthetic streaming services and a local MCP tool. Test normal submission, two identical calls with distinct identities, delayed evidence, end-of-body delay independent of response markers, unavailable tool results, first-result delays, abnormal termination and incomplete output. Exercise the modes actually advertised. Verify the tool list and end can reach the evaluator before any result they would otherwise block. Compare measured dispatch and restart order with the declared conditions. Verify failures cannot produce an accepted score. Keep native permissions, image delivery, model selection and usage checks intact. Identify any unverified provider or version in the integration notes.
+Use isolated CLI homes, synthetic streaming services and a local MCP tool. Test normal submission, two identical calls with distinct identities, delayed evidence, end-of-body delay independent of response markers, unavailable tool results, first-result delays, abnormal termination and incomplete output. Exercise the modes actually advertised. Verify the tool list and end can reach the evaluator before any result they would otherwise block. Compare measured dispatch and restart order with the declared conditions. Check native permissions, image delivery, model selection and service tier. Test missing usage separately from missing timing evidence. Identify any unverified provider or version in the integration notes.
 
 ### Implemented Linux modes
 
@@ -152,7 +156,7 @@ The versions below were exercised against local provider fixtures. A fixture che
 | Claude Code 2.1.358 | Streaming, serial robot calls | Messages SSE at a private relay, native `claudecode/toolUseId` and timestamped tool-result envelopes. The client waits for the body end. |
 | Antigravity CLI 1.6.1 and 1.6.5 | Serial after end | Gemini API stream through HTTP body completion, pre/post tool hooks and MCP progress tokens. `AGY_USE_LOGIN=1` lacks per-attempt evidence and fails before evaluation. |
 | DeepSeek Harness 0.3.0-rc.3 | Serial after end | Headless Messages provider. Native attempt, tool context, MCP and result probes. |
-| Kimi Code 2.11.1 | Serial after end | Moonshot npm CLI, native attempt and decoder boundaries, MCP context and usage checks. Default effort only. |
+| Kimi Code 2.11.1 | Serial after end | Moonshot npm CLI, native attempt and decoder boundaries, MCP context and tool identities. Default effort only. |
 | Qwen Code 0.34.0 | Serial after end | DashScope Chat Completions, native stream and result probes. The agent opens the supplied image paths through `view_image`. |
 | OpenCode 2.6.3 | Parallel after end | Standalone Chat Completions client. Plugin records the client's parser boundary, serialization and result parsing, then corroborates them against native events. Replies can arrive in a different order. |
 
