@@ -690,7 +690,8 @@ class Admission(unittest.TestCase):
         launch = self.run / "entry.json"
         write_json(launch, dict(read(launch), **entry, git_commit=self.sha))
         write_json(self.run / "goals.json", {"final": {}})
-        (self.run / "frames.jsonl").write_text('{"tick":0,"progress":0.39}\n')
+        (self.run / "frames.jsonl").write_text('{"tick":0,"progress":1.0}\n')
+        write_json(self.run / "score.json", dict(progress=1.0))
 
         # Only the GPU and model are replaced. Exercise real scoring and receipt creation.
         live = SimpleNamespace(cmd="eval", git_commit=self.sha, verification=self.run)
@@ -751,14 +752,22 @@ class Admission(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Incompatible evidence"):
                 check_packet(self.task)
 
-    def test_ineligible(self):
-        for progress in [0.4, 0.4000001, 0.999]:
-            write_json(self.run / "score.json", dict(progress=progress))
-            with self.assertRaises(ValueError):
-                self.packet()
+    def test_any_valid_progress_can_be_submitted(self):
+        for progress in (0, 0.3999999, 0.4, 0.4000001, 1.0):
+            with self.subTest(progress=progress):
+                write_json(self.run / "score.json", dict(progress=progress))
+                result = self.packet()["evaluation"]
+                self.assertTrue(result["eligible"])
+                self.assertEqual(result["progress"], progress)
+
+    def test_over_budget_run_is_ineligible(self):
         write_json(self.run / "score.json", dict(progress=0))
         self.budget(2 * 10**9 + 1)
-        self.assertFalse(validate_live(self.run, self.entry)["valid"])
+        result = validate_live(self.run, self.entry)
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["eligible"])
+        with self.assertRaises(ValueError):
+            self.packet()
 
     def test_custom_provider(self):
         p = self.run / "trace/invocation.json"
@@ -784,7 +793,12 @@ class Admission(unittest.TestCase):
         self.launch("claude", OPUS, "high")
         folder = self.task.path
         evaluated = self.sha
+        write_json(self.run / "score.json", dict(progress=0.8))
         old = evaluation(self.run, self.entry)
+        self.assertTrue(old["eligible"])
+        # Simulate an intact receipt from before the submission policy changed.
+        old["eligible"] = False
+        old["run_key"] = run_key(old)
         write_json(self.run / "evaluation.json", old)
         self.assertEqual(old["label"], "Opus-5.6 High x Claude Code")
         (folder / "wood.bin").write_bytes(b"updated asset")
@@ -853,7 +867,9 @@ class Admission(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "key"):
                 check_evaluation(self.task, dict(receipt, **change))
         for change in [
-            dict(progress=0.4),
+            dict(progress=1.01),
+            dict(progress=True),
+            dict(eligible=0),
             dict(agent="opencode"),
             dict(effort="medium"),
             dict(task_sha256="e" * 64),

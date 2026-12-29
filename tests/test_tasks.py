@@ -21,7 +21,7 @@ from gib.evaluator.flow import program
 from gib.registry import create, load, write_json
 from gib.registry.branch import RUNTIME, digest, resolve
 from gib.sdk import Camera, Scene
-from gib.validation.scoring import check_reference, difficulty, grade, value
+from gib.validation.scoring import check_reference, grade, value
 from gib.validation.views import compare
 
 
@@ -296,10 +296,7 @@ class Contract(unittest.TestCase):
                     normals = np.cross(panel[:, 1] - panel[:, 0], panel[:, 2] - panel[:, 0])
                     self.assertTrue(np.all(normals[:, 1] * offset > 0))
 
-    def test_admission(self):
-        self.assertTrue(difficulty({"progress": 0.3999999999}))
-        self.assertFalse(difficulty({"progress": 0.4}))
-        self.assertFalse(difficulty({"progress": 0.4000000001}))
+    def test_score_validation(self):
         for x in (True, "0", None, -1, float("nan"), float("inf"), 1.1):
             with self.assertRaises(ValueError):
                 value({"progress": x})

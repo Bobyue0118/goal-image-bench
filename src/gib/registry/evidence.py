@@ -8,7 +8,7 @@ from pathlib import Path
 from gib.agents import PROFILES, check_invocation
 from gib.protocol import DEPLOYMENT as PROTOCOL
 from gib.protocol import EVALUATION, EVIDENCE, POLICY, SUBMISSION
-from gib.validation.scoring import check_reference, difficulty, value
+from gib.validation.scoring import check_reference, value
 
 ADMISSION = {
     PROFILES["astra-high"]: "Astra-6.3 High x Codex",
@@ -148,7 +148,7 @@ def validate_live(run, entry):
         timing=timing,
         script_budget_ns=budget,
         progress=value(score),
-        eligible=valid and label is not None and difficulty(score),
+        eligible=valid and label is not None,
     )
 
 

@@ -8,7 +8,7 @@ from gib.registry import load, run_id, task_id, write_json
 from gib.registry.branch import digest
 from gib.registry.evidence import ADMISSION, PROTOCOL, RENDERER, read, require_match, run_key
 from gib.registry.history import committed, evaluation_commit, verified_base
-from gib.validation.scoring import difficulty, value
+from gib.validation.scoring import value
 
 
 def check_evaluation(task, result, *, head="HEAD"):
@@ -25,8 +25,12 @@ def check_evaluation(task, result, *, head="HEAD"):
         raise ValueError("Invalid historical time limit")
     budget = limit * 20_000_000
     label = ADMISSION.get((result["agent"], result["model"], result["effort"]))
-    if not label or not difficulty(result):
-        raise ValueError("Need Astra-6.3 High x Codex or Opus-5.6 High x Claude Code with progress < 0.4")
+    if not label:
+        raise ValueError("Need Astra-6.3 High x Codex or Opus-5.6 High x Claude Code")
+    value(result)
+    # The receipt records eligibility at evaluation time. Apply today's requirements here.
+    if type(result["eligible"]) is not bool:
+        raise ValueError("Expected a boolean eligibility flag")
     require_match(
         result,
         dict(
@@ -36,7 +40,6 @@ def check_evaluation(task, result, *, head="HEAD"):
             simulator="newton",
             renderer=RENDERER,
             wrist_protection=POLICY,
-            eligible=True,
             valid=True,
             custom_provider=False,
             label=label,

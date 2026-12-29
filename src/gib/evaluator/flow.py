@@ -18,6 +18,7 @@ from gib.registry.evidence import (
     inputs,
     read,
     require_match,
+    run_key,
     submission,
 )
 from gib.validation.scoring import check_reference
@@ -176,7 +177,12 @@ def submit(args, task, out, entry):
     receipt = read(run / "evaluation.json")
     check_evaluation(task, receipt)
     historical = {k: receipt[k] for k in entry}
-    if receipt != evaluation(run, historical):
+    verified = evaluation(run, historical)
+    # Older receipts can predate the current admission policy. Preserve their original key.
+    if verified["eligible"] and not receipt["eligible"]:
+        verified["eligible"] = False
+        verified["run_key"] = run_key(verified)
+    if receipt != verified:
         raise ValueError("Local evidence differs from the selected evaluation")
     same_inputs = inputs(historical) == inputs(entry)
     if same_inputs and rescore(task, run, out) != read(run / "score.json"):

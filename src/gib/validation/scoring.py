@@ -85,7 +85,3 @@ def grade(score, out):
 def check_reference(results):
     if not results or any(value(x) != 1.0 for x in results):
         raise ValueError("Reference did not consistently reach full progress")
-
-
-def difficulty(result):
-    return value(result) < 0.4
