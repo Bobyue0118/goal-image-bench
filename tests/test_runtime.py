@@ -55,6 +55,7 @@ class RuntimeTests(unittest.TestCase):
     def test_independent_loads(self):
         for name in OFFICIAL:
             r = self.robot(name)
+            self.assertGreaterEqual(r.sim.solver.mj_model.narena, 256 * 1024**2)
             c = r.controller
             for _ in range(30):
                 r.advance()

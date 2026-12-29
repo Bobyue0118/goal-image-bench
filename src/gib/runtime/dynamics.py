@@ -15,6 +15,7 @@ CONTACT_MIDPOINT = 0.1
 IMPEDANCE_RATIO = 100
 NOSLIP_ITERATIONS = 10
 NOSLIP_TOLERANCE = 1e-11
+CONTACT_ARENA_BYTES = 256 * 1024**2
 
 
 class ContactOverflow(FloatingPointError):
@@ -121,6 +122,13 @@ def _configure_flexes(m, world):
             m.flex_friction[0] = np.sqrt(m.flex_friction[0] * m.geom_friction[tips[0]])
 
 
+class _RigidSolver(nt.solvers.SolverMuJoCo):
+    def _init_flexes(self, model, spec, shape_mapping, particles):
+        # Newton runs this hook before compilation even for a rigid-only model.
+        spec.memory = CONTACT_ARENA_BYTES
+        return super()._init_flexes(model, spec, shape_mapping, particles)
+
+
 class _FlexSolver(nt.solvers.SolverMuJoCo):
     """Compile permanent ball joints to flex points, before the stretch equalities."""
 
@@ -146,7 +154,7 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
     def _init_flexes(self, model, spec, shape_mapping, particles):
         # CPU contacts and surface constraints share MuJoCo's precompiled arena.
         if self.cloth:
-            spec.memory = 256 * 1024**2
+            spec.memory = CONTACT_ARENA_BYTES
         for i, body in self.attachments:
             eq = spec.add_equality(objtype=mujoco.mjtObj.mjOBJ_BODY)
             eq.type = mujoco.mjtEq.mjEQ_CONNECT
@@ -227,7 +235,7 @@ class Dynamics:
             # Apply the same zero gap during compilation, before MuJoCo's first
             # forward pass allocates contacts between each triangle and fixture.
             w.model.shape_gap.zero_()
-        solver = _FlexSolver if w.cords else nt.solvers.SolverMuJoCo
+        solver = _FlexSolver if w.cords else _RigidSolver
         self.solver = solver(
             w.model,
             **(dict(world=w) if w.cords else {}),
