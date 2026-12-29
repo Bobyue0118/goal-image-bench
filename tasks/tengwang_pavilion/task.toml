@@ -1,0 +1,12 @@
+[task]
+id = "tengwang_pavilion"
+name = "Assemble a wooden model of Tengwang Pavilion"
+version = "1.4.0"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["joinery", "pavilion", "observe"]
+
+[submission]
+evaluation = "261228-203641-tengwang_pavilion-eval-codex-088cf2f3acd4"
