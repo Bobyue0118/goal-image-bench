@@ -7,7 +7,7 @@ from gib.protocol import EVALUATION, EVIDENCE, POLICY, RELEASE, SUBMISSION
 from gib.registry import load, run_id, task_id, write_json
 from gib.registry.branch import digest
 from gib.registry.evidence import ADMISSION, PROTOCOL, RENDERER, read, require_match, run_key
-from gib.registry.history import committed, verified_base
+from gib.registry.history import committed, evaluation_commit, verified_base
 from gib.validation.scoring import difficulty, value
 
 
@@ -15,7 +15,8 @@ def check_evaluation(task, result, *, head="HEAD"):
     run_id(result["id"])
     if result["run_key"] != run_key(result):
         raise ValueError("Evaluation key mismatch")
-    revision = committed(task, result["git_commit"], head=head, folder=result["task"])
+    sha = evaluation_commit(task.path, result["git_commit"])
+    revision = committed(task, sha, head=head, folder=result["task"])
     patch = revision.pop("patch_sha256")
     if patch and result["simulator_sha256"] != patch:
         raise ValueError("Wrong historical simulation patch")

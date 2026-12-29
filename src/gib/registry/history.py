@@ -8,11 +8,45 @@ from gib.registry import input_file, name, task_digest
 from gib.registry.branch import digest
 
 
-def git(path, *args):
-    result = subprocess.run(["git", "--no-replace-objects", *args], cwd=path, capture_output=True)
+def git(path, *args, data=None):
+    result = subprocess.run(["git", "--no-replace-objects", *args], cwd=path, input=data, capture_output=True)
     if result.returncode:
         raise ValueError(f"Cannot read task Git history. {result.stderr.decode().strip()}")
     return result.stdout
+
+
+def evaluation_commit(path, sha):
+    """Verify the original commit identity after the one-time removal of site/."""
+    from gib.registry.site_migration import EVALUATIONS, SITE_TREE
+
+    if sha not in EVALUATIONS:
+        return sha
+    if git(path, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ValueError("Fetch complete history to verify a migrated evaluation")
+    new, *parents = EVALUATIONS[sha]
+
+    def object_id(kind, data):
+        return git(path, "hash-object", "-t", kind, "--stdin", data=data).strip()
+
+    # Git orders a directory as if its name ended in a slash.
+    tree = {b"site/": b"40000 site\0" + bytes.fromhex(SITE_TREE)}
+    for row in git(path, "ls-tree", "--full-tree", "-z", new).split(b"\0")[:-1]:
+        header, name = row.split(b"\t", 1)
+        mode, kind, oid = header.split()
+        if name == b"site":
+            raise ValueError("Unexpected site entry in migrated evaluation")
+        key = name + b"/" if kind == b"tree" else name
+        tree[key] = mode.lstrip(b"0") + b" " + name + b"\0" + bytes.fromhex(oid.decode())
+    original = object_id("tree", b"".join(tree[k] for k in sorted(tree)))
+    raw = git(path, "cat-file", "commit", new)
+    _, *lines = raw.split(b"\n", 1 + len(parents))
+    tail = lines.pop()
+    if lines != [b"parent " + b.encode() for _, b in parents] or not tail.startswith(b"author "):
+        raise ValueError("Mismatched migrated commit parents")
+    header = [b"tree " + original, *(b"parent " + a.encode() for a, _ in parents)]
+    if object_id("commit", b"\n".join([*header, tail])).decode() != sha:
+        raise ValueError("Cannot reconstruct original evaluation commit")
+    return new
 
 
 def committed(task, sha, *, folder, head="HEAD"):
@@ -76,6 +110,21 @@ def common_base(path, upstream, head):
     return bases[0]
 
 
+def trusted_base(root, upstream, base):
+    """Trust main's first parents and exact, task-free framework tips integrated there."""
+    for row in git(root, "rev-list", "--first-parent", "--parents", upstream).decode().splitlines():
+        commit, *parents = row.split()
+        if commit == base:
+            return True
+        if len(parents) == 2 and parents[1] == base:
+            tasks = git(root, "ls-tree", "-rz", "--name-only", base, "--", "tasks")
+            if tasks in (b"", b"tasks/.gitkeep\0") and not git(
+                root, "diff", "--name-only", "--no-renames", base, commit, "--", ":(exclude)tasks"
+            ):
+                return True
+    return False
+
+
 def verified_base(task, head, upstream, task_hash):
     """Recover the upstream runtime at publication without importing branch code."""
     root = task.path.parent.parent
@@ -103,8 +152,8 @@ def verified_base(task, head, upstream, task_hash):
     # Merging a newer main into an open PR does not change the publishing commit.
     commit = published(head)
     base = common_base(root, upstream, commit)
-    if base.encode() not in git(root, "rev-list", "--first-parent", upstream).splitlines():
-        raise ValueError("Simulator base is not on the upstream first-parent history")
+    if not trusted_base(root, upstream, base):
+        raise ValueError("Simulator base is not on the first-parent history or a merged framework tip")
     if git(root, "diff", "--name-only", "--no-renames", base, commit, "--", f":(exclude){folder}"):
         raise ValueError("A task submission may change only its own task folder")
     if git(root, "cat-file", "blob", f"{commit}:{packet}") != (task.path / "submission.json").read_bytes():
