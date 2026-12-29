@@ -195,7 +195,20 @@ class Admission(unittest.TestCase):
         permissions = read(trace / "permissions.json")
         permissions["adapter"] = dict(version=1, events_sha256=evidence.digest(events))
         write_json(trace / "permissions.json", permissions)
+        live = dict(event="tool.end", id=1, shell_start_ns=at, result=dict(data=dict(exit_code=0)))
+        (trace / "session.jsonl").write_text(json.dumps(live) + "\n")
+        audit_file = self.run / "script_audit.json"
+        audit = read(audit_file)
+        trials = [[dict(call=1, exit_code=0, duration_ns=t)] for t in audit["totals_ns"]]
+        audit.update(rounds=trials, selected_round=2, calls=trials[2])
+        write_json(audit_file, audit)
         self.assertTrue(validate_live(self.run, self.entry)["eligible"])
+        trials[0][0]["exit_code"] = 1
+        write_json(audit_file, audit)
+        with self.assertRaisesRegex(ValueError, "exit codes"):
+            validate_live(self.run, self.entry)
+        trials[0][0]["exit_code"] = 0
+        write_json(audit_file, audit)
         write_json(trace / "decisions.json", dict(program, schema=FORMAT))
         with self.assertRaisesRegex(ValueError, "streaming decision format"):
             validate_live(self.run, self.entry)

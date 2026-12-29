@@ -84,7 +84,7 @@ def check_verify(report, entry):
 def validate_live(run, entry):
     from simple_rua.recording import causal
 
-    from gib.evaluator.audit import reconstruct
+    from gib.evaluator.audit import check_script_trials, reconstruct
 
     meta = read(run / "entry.json")
     require_match(meta, dict(entry, role="live"))
@@ -118,6 +118,7 @@ def validate_live(run, entry):
         events.read_probe(path, journal=True)
         events.refresh(final=True)
         certify(events, program["requests"], timed_out=costs["online_ns"] == limit)
+        check_script_trials(run / "trace", audit)
     elif "adapter" in permission or any("delay_ns" in g for g in program["requests"]):
         raise ValueError("Adapter evidence requires the streaming decision format")
     elif recorded and recorded[: len(attempts)] != attempts:
