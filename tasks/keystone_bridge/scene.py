@@ -219,12 +219,12 @@ def coupe(s, parked):
 
 
 def setup(label: str) -> Scene:
-    # Only goal views use close-ups. The initial scene also drives live observations.
+    # The final overview uses the same station cameras as the initial and live observations.
     cameras = {
         "initial": None,
         "centering": Camera([-0.076, -0.66, 0.19], [0, 0, 0.091], fx=1730, fy=1730),
         "crossing": Camera([0.08, -0.46, 0.73], [0, 0, 0.07], fx=2010, fy=2010),
-        "profile": Camera([0, -0.745, 0.105], [0, 0, 0.102], fx=1930, fy=1930),
+        "profile": None,
     }
     s = Scene(camera=cameras[label])
     stage = label == "centering"

@@ -4,10 +4,10 @@ Build a dry arch from fifteen loose wooden toys. The blue packet boat serves twi
 
 ## Reading the pictures
 
-- **Initial.** Each of the fifteen parts starts on the tabletop, clear of every other part. The initial image and all live observations use the standard dual YAM external and wrist views at their native resolution. Only the external cameras in the three goal pictures use close-ups.
+- **Initial.** Each of the fifteen parts starts on the tabletop, clear of every other part. The initial image and all live observations use the standard dual YAM external and wrist views at their native resolution. The first two goal pictures use close-ups for the external view.
 - **Goal 1 (intermediate) · Centering.** The open gap at the crown shows where the key will go. The inverted boat's cabin rests on the small timber stand. Its hull matches the sloping undersides of the two inner stones.
 - **Goal 2 · Crossing.** The red key closes the gap. The road stripes align across the joints and the coupe straddles the crown. The boat now faces the wave marks, upright and just forward of the stand.
-- **Goal 3 · Profile.** A second view of the same final state shows the clearance above the boat, the bank heights and the order of the pieces. Each brass-dotted green seat and its neighbouring ramp stand separately on a walnut pier.
+- **Goal 3 · Standard observation.** The same final arrangement appears in the full station view with both wrist feeds. The road runs left to right. The upright boat sits under the car with its blue paddle box towards the front edge of the table.
 
 ## Construction and control
 
@@ -61,5 +61,3 @@ In the replay tests, moving the assembly 79 mm along one table axis and −38 mm
 ## Provenance
 
 Adapted from the author's D03 task in the AsPictured assembly collection. This design uses loose piers, seats, approaches and a canal block, with a timber stand under the cabin in place of lowering wedges. All geometry, grain and inlays are generated locally by `scene.py` and `workshop.py`. No external textures, meshes, photographs or model-generated images are distributed. The original artwork is contributed for redistribution with this task. The stock station and renderer retain their existing terms as recorded in `THIRD_PARTY.md`.
-
-The full frame in `assets/rollout-final.png` shows the selected Astra High run at 894.263 s. The blue boat is on its side and the arch is incomplete. It is included only for review.
