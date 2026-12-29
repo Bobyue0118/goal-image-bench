@@ -11,6 +11,20 @@ from gib.embodiments import OFFICIAL
 
 STATIONS = tuple(OFFICIAL)
 REVIEW_FRAME = "assets/rollout-final.png"
+MAX_TASK_BYTES = 25 * 1024 * 1024
+
+
+def check_task_size(sizes):
+    """Count uncompressed bytes once per path, including review and submission files."""
+    total = sum(sizes.values())
+    if total > MAX_TASK_BYTES:
+        excess = total - MAX_TASK_BYTES
+        largest = sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:5]
+        details = "\n".join(f"  {size} bytes  {path!r}" for path, size in largest)
+        raise ValueError(
+            f"Task size {total} bytes exceeds the 25 MiB limit ({MAX_TASK_BYTES} bytes) "
+            f"by {excess} byte{'s' if excess != 1 else ''}. Largest files:\n{details}"
+        )
 
 
 def name(s):
@@ -110,19 +124,37 @@ class Task:
     def picture(self, label):
         return self.path / "images" / (label + ".png")
 
-    def digest(self):
-        files = {}
+    def _files(self):
         for f in self.path.rglob("*"):
             rel = f.relative_to(self.path).as_posix()
             if f.is_symlink():
                 raise ValueError(f"Symlink in task: {rel}")
-            if f.is_file() and input_file(rel):
-                files[rel] = f
+            if f.is_file():
+                yield rel, f
+
+    def check_size(self, updates=None):
+        sizes = {name: f.stat().st_size for name, f in self._files()}
+        cached = {name for name in sizes if "__pycache__" in name.split("/")[:-1]}
+        if cached:
+            from gib.registry.history import git
+
+            tracked = set()
+            if any((p / ".git").exists() for p in (self.path, *self.path.parents)):
+                tracked = set(git(self.path, "ls-files", "-z").decode().split("\0"))
+            for name in cached - tracked:
+                del sizes[name]
+        if updates:
+            sizes.update({name: len(data) for name, data in updates.items()})
+        check_task_size(sizes)
+
+    def digest(self):
+        files = {name: f for name, f in self._files() if input_file(name)}
         return task_digest(files, lambda name: files[name].read_bytes())
 
     def check(self):
         from PIL import Image
 
+        self.check_size()
         if not self.goals or self.time_limit_s is None:
             raise ValueError("Set task.time_limit_s and at least one label in images.goals")
         for f in ("scene.py", "score.py", "reference.py"):
@@ -191,10 +223,8 @@ def load(path):
     )
 
 
-def select(task, evaluation):
+def selected_manifest(task, evaluation):
     """Edit the selection only. Preserve the author's formatting and comments."""
-    if task.evaluation == run_id(evaluation):
-        return
     path = task.path / "task.toml"
     text = path.read_text()
     if task.evaluation:
@@ -206,8 +236,24 @@ def select(task, evaluation):
     expected["submission"] = {"evaluation": evaluation}
     if tomllib.loads(text) != expected:
         raise ValueError("Set [submission] evaluation in task.toml manually")
-    path.write_text(text)
+    return text
+
+
+def select(task, evaluation, *, packet=None):
+    """Check the final package before replacing either file."""
+    updates = {}
+    if task.evaluation != run_id(evaluation):
+        updates["task.toml"] = selected_manifest(task, evaluation).encode()
+    if packet is not None:
+        updates["submission.json"] = json_text(packet).encode()
+    task.check_size(updates)
+    for name, data in updates.items():
+        (task.path / name).write_bytes(data)
+
+
+def json_text(row):
+    return json.dumps(row, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
 def write_json(path, row):
-    path.write_text(json.dumps(row, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+    path.write_text(json_text(row))

@@ -62,11 +62,11 @@ def check_evaluation(task, result, *, head="HEAD"):
 
 
 def check_packet(task, *, head="HEAD", upstream=None):
+    task_hash = task.check()
     row = read(task.path / "submission.json")
     base = digest()
     if task.branch and task.branch["base_sha256"] != base:
         raise ValueError("Outdated Newton patch base")
-    task_hash = task.check()
     runtime = task.branch["patch_sha256"] if task.branch else base
     verified = runtime
     if not task.branch and row["simulator_sha256"] != runtime:

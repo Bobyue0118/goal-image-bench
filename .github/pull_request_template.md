@@ -85,7 +85,7 @@ For initial state stability, describe how objects that could tip, slide or roll 
 - [ ] **Reference solution** — My solution scored **1.0 in two independent runs** within the deadline using only public robot actions.
 - [ ] **Scoring quality** — My scorer awards meaningful partial credit, handles equivalent solutions and rejects a plausible incorrect outcome I tested.
 - [ ] **Model difficulty** — I completed one validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code**. Its unrounded progress was **below 0.4**. [Check current model support](#model-evaluation).
-- [ ] **Required files and images** — The task contains its code, assets, receipt and review frame. Its scene reproduces the initial PNG and every goal PNG.
+- [ ] **Required files and images** — The task folder is at most 25 MiB and includes the code, assets, receipt and review frame. The scene reproduces the initial PNG and every goal PNG.
 - [ ] **Asset provenance** — I documented asset sources and redistribution permissions, and explained any custom Newton patch.
 - [ ] **Submission check** — `gib check tasks/my_task --submission` passed for the revision in this PR.
 - [ ] **Evaluated commit in branch history** — The selected evaluation's Git commit is an ancestor of the submitted revision.
