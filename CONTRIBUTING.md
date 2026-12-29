@@ -2,6 +2,10 @@
 
 Use your own RTX GPU and model quota. Submit one task per pull request. Keep all changes in one folder under `tasks/`. Choose the task ID and [check the asset scale](#asset-scale-and-task-names) before running a model.
 
+Start a new branch from [`core`](README.md#get-started) for each task. Before running `gib new`, check [tasks on main](https://github.com/GoalImageBench/goal-image-bench/tree/main/tasks) and [open pull requests](https://github.com/GoalImageBench/goal-image-bench/pulls) for the same ID. The empty `tasks/` on `core` cannot show conflicts. CI checks the ID against the PR base, `main`.
+
+Maintainers land framework changes on `core` first, then merge `core` into `main`. Keep task commits on `main`. Never merge `main` back into `core`.
+
 ## Checklist before submission
 
 Complete all 15 items in the [PR template](.github/pull_request_template.md). Give a short, task-specific reason or measurement for each check. The [PR description](#pr-description) includes the images and scores that support these checks.
@@ -148,7 +152,15 @@ git commit -m "Submit my_task with its selected evaluation"
 
 `gib submit` checks the run files against `evaluation.json` and writes the ID to `[submission] evaluation` in `task.toml`. It creates `submission.json` with the selected run key, evaluated commit, model result and current reference scores. If the task changed, the command verifies the new images, scoring and robot solution. Supply `--verification "$VERIFY_DIR"` to reuse a matching verification. Submission never calls a model.
 
-If the upstream simulator changes after you submit, preserve the evaluated commit and merge history. For a stock task, check the committed branch from its repository root with `python -IB /path/to/trusted-main/scripts/check-pr.py origin/main HEAD`. Use a clean validator checkout at the fetched upstream tip and full Git history. Replace `origin/main` with your trusted upstream ref if needed. A local `gib check --submission` on an unmerged branch can lack that upstream context. See [historical submissions](docs/architecture.md#historical-submissions).
+If the upstream simulator changes after you submit, preserve the evaluated commit and merge history. A single-branch clone needs `git fetch origin refs/heads/main:refs/remotes/origin/main` for the following local check. For a stock task, check the committed branch from its repository root with `python -IB /path/to/trusted-main/scripts/check-pr.py origin/main HEAD`. Use a clean validator checkout at the fetched upstream tip and full Git history. Replace `origin/main` with your trusted upstream ref if needed. A local `gib check --submission` on an unmerged branch can lack that upstream context. See [historical submissions](docs/architecture.md#historical-submissions).
+
+Create a fork on GitHub and add it once as `fork`. Replace `YOUR_LOGIN` and `my_task` with your GitHub username and branch name. Push that branch to your fork, then open the PR against upstream `main` on GitHub or with the CLI. Use the [format below](#pr-description).
+
+```sh
+git remote add fork https://github.com/YOUR_LOGIN/goal-image-bench.git
+git push -u fork my_task
+gh pr create --repo GoalImageBench/goal-image-bench --base main --head YOUR_LOGIN:my_task
+```
 
 ## PR description
 

@@ -51,11 +51,16 @@ Both stations use **Newton** for physics and **Isaac Sim RTX** for rendering. Ke
 
 ### Get started
 
-Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. The renderer runs in a separate Python 3.11 environment. See [renderer setup](CONTRIBUTING.md#renderer-setup) for the NVIDIA license step or to reuse an existing installation. If you plan to submit a task, clone your fork. Preview and verification require no model account.
+Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. The renderer runs in a separate Python 3.11 environment. See [renderer setup](CONTRIBUTING.md#renderer-setup) for the NVIDIA license step or to reuse an existing installation. Preview and verification require no model account.
+
+For existing tasks and releases, use `git clone --single-branch --branch main https://github.com/GoalImageBench/goal-image-bench.git` to get the full history of `main`.
+
+To **contribute a task**, start from `core`, which contains the framework and empty stations. The filter keeps the commit history and downloads older file contents on demand.
 
 ```bash
-git clone https://github.com/GoalImageBench/goal-image-bench.git
+git clone --single-branch --branch core --filter=blob:none https://github.com/GoalImageBench/goal-image-bench.git
 cd goal-image-bench
+git switch -c my_task
 uv sync --frozen
 uv venv --python 3.11 .venv-isaac
 uv pip install --python .venv-isaac/bin/python --extra-index-url https://pypi.nvidia.com \
@@ -69,7 +74,7 @@ gib preview tasks/my_task
 
 Choose a unique lowercase snake_case ID for the folder and a descriptive `--name` for readers. Use `--station franka` for a single arm. The first preview may take a few minutes to compile shaders.
 
-Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and evaluate it using **your own model quota**. Open **one pull request per task**. Maintainers independently verify and rerun tasks before publishing results.
+Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and evaluate it using **your own model quota**. Open [one pull request per task](CONTRIBUTING.md#submit-a-pull-request) against `main`. Maintainers independently verify and rerun tasks before publishing results.
 
 <details>
 <summary><strong>Verify, evaluate and submit</strong></summary>
