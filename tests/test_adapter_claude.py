@@ -182,6 +182,46 @@ class ClaudeAdapter(unittest.TestCase):
             )
         self.assertFalse(self.ev.deliveries)
 
+    def test_delayed_image_output_keeps_the_native_result_timestamp(self):
+        cid = IDS[0]
+        self.trace.calls[cid] = ("claude-1", "msg_1", "mcp__robot__" + TOOL)
+        self.trace.seen.add(cid)
+        event = dict(
+            type="user",
+            timestamp="2026-12-29T11:30:34.197Z",
+            message=dict(content=[dict(type="tool_result", tool_use_id=cid)]),
+            tool_result_meta=[dict(id=cid)],
+        )
+        source = 1_798_543_834_197_000_000 + self.trace.offset
+        # A later RPC can arrive before stdout has drained the preceding image.
+        self.ev.bind(cid, 6, source - 3_000_000)
+        self.ev.returned[6] = source - 2_000_000
+        self.ev.bind(IDS[1], 7, source + 5_000_000)
+        self.trace.observe(event, source + 5_265_436)
+        self.assertEqual(self.ev.deliveries["claude-1", cid], source)
+
+    def test_invalid_native_result_clock_fails_closed(self):
+        for bad in (None, "", "11:30:34.197Z", "2026-12-29T11:30:34.197+01:00"):
+            with self.assertRaisesRegex(ValueError, "timestamp"):
+                self.trace._result_time(IDS[0], bad, 1)
+        stamp = "2026-12-29T11:30:34.197Z"
+        source = 1_798_543_834_197_000_000 + self.trace.offset
+        with self.assertRaisesRegex(ValueError, "unique"):
+            self.trace._result_time(IDS[0], stamp, source)
+        self.ev.bind(IDS[0], 6, source - 3_000_000)
+        self.ev.returned[6] = source - 2_000_000
+        with self.assertRaisesRegex(ValueError, "outside RPC interval"):
+            self.trace._result_time(IDS[0], stamp, source - 1)
+        self.ev.returned[6] = source + 999_999
+        self.assertEqual(self.trace._result_time(IDS[0], stamp, source + 10**7), source + 999_999)
+        self.ev.returned[6] = source + 1_000_000
+        with self.assertRaisesRegex(ValueError, "outside RPC interval"):
+            self.trace._result_time(IDS[0], stamp, source + 10**7)
+        with patch("simple_rua.agents.claude_relay.calibrate", return_value=(1, self.trace.offset + 10**7)):
+            with self.assertRaisesRegex(ValueError, "clock mapping"):
+                self.trace._result_time(IDS[0], stamp, 1)
+        self.assertFalse(self.ev.deliveries)
+
     def test_unregistered_tool_and_effort_change(self):
         with self.assertRaisesRegex(ValueError, "tool surface"):
             self.trace.begin(dict(self.request, tools=[dict(name="Read")]))

@@ -7,14 +7,12 @@ Only the live stderr feed is guaranteed to be available before the MCP reply.
 from bisect import bisect_right
 from collections import deque
 from dataclasses import replace
-from datetime import datetime
 import re
-import time
 
 from simple_rua.recording.decisions import MissingEvidence
 from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
 from .codex_timing import select
-from .evidence import put
+from .evidence import calibrate, put, utc_ns
 
 
 def _fields(row):
@@ -48,19 +46,6 @@ def select_v1(packet):
                         yield dict(signal="hidden_retry", at=int(record["observedTimeUnixNano"]))
 
 
-def _calibrate():
-    a = time.monotonic_ns()
-    wall = time.time_ns()
-    b = time.monotonic_ns()
-    return b - a, (a + b) // 2 - wall
-
-
-def _utc(stamp):
-    seconds, fraction = stamp.removesuffix("Z").split(".")
-    base = int(datetime.fromisoformat(seconds + "+00:00").timestamp())
-    return base * 10**9 + int(fraction.ljust(9, "0"))
-
-
 class CodexProbe:
     """Join the streaming trace-safe feed to the matching native request and MCP spans."""
 
@@ -68,7 +53,7 @@ class CodexProbe:
         if version != "codex-cli 0.180.0":
             raise MissingEvidence(f"Unsupported Codex timing version {version}")
         self.ev = ev
-        self.skew, self.offset = min(_calibrate() for _ in range(8))
+        self.skew, self.offset = min(calibrate() for _ in range(8))
         self.pos = self.batch = 0
         self.terminals = []
         self.requests = {}
@@ -104,7 +89,7 @@ class CodexProbe:
             # A terminal with usage before the first attempt is ambiguous.
             raise MissingEvidence("Unexpected model usage during Codex startup prewarm")
         elif 'event.name="codex.sse_event" event.kind=response.completed' in line and 'input_token_count=' in line:
-            self.terminals.append(_utc(line.split()[0]))
+            self.terminals.append(utc_ns(line.split()[0]))
         elif 'event.name="codex.tool_call_received"' in line:
             fields = dict(re.findall(r'(\w+)="([^"\\]*)"', line))
             tool = fields["tool_name"]
@@ -115,7 +100,7 @@ class CodexProbe:
             key = fields["call_id"]
             if key in self.emitted:
                 raise MissingEvidence("Reused Codex MCP call ID")
-            self.emitted[key] = (_utc(line.split()[0]), tool)
+            self.emitted[key] = (utc_ns(line.split()[0]), tool)
             self.pending.append(key)
 
     def _drain(self):

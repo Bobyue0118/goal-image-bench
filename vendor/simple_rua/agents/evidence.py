@@ -1,5 +1,6 @@
 """Session-local facts for Harness Adapter v1. All times are source monotonic ns."""
 from dataclasses import asdict, replace
+from datetime import datetime
 import json
 from pathlib import Path
 import threading
@@ -10,6 +11,20 @@ from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
 from .base import ModelRequest
 
 EVENTS = {"start": InferenceStarted, "call": ToolCallEmitted, "end": InferenceEnded}
+
+
+def calibrate():
+    """Bracket a wall-clock read on this host's monotonic time line."""
+    a = time.monotonic_ns()
+    wall = time.time_ns()
+    b = time.monotonic_ns()
+    return b - a, (a + b) // 2 - wall
+
+
+def utc_ns(stamp):
+    seconds, fraction = stamp.removesuffix("Z").split(".")
+    base = int(datetime.fromisoformat(seconds + "+00:00").timestamp())
+    return base * 10**9 + int(fraction.ljust(9, "0"))
 
 
 def identity(value):

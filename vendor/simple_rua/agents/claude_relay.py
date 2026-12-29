@@ -8,12 +8,14 @@ from dataclasses import replace
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import secrets
 from threading import Lock, Thread
 import time
 from urllib.parse import urlsplit
 
 from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
+from .evidence import calibrate, utc_ns
 
 
 VERSION = "2.1.358"
@@ -46,6 +48,29 @@ class Transcript:
         self.seen = set()
         self.delivered = set()
         self.initialized = False
+        self.skew, self.offset = min(calibrate() for _ in range(8))
+
+    def _result_time(self, cid, stamp, observed):
+        # The CLI timestamps creation of its user envelope. Draining a large
+        # image from stdout can finish after the next RPC has already arrived.
+        if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", stamp):
+            raise ClaudeError("Missing or invalid Claude result timestamp")
+        skew, offset = calibrate()
+        if 2 * abs(offset - self.offset) > skew + self.skew + 2:
+            raise ClaudeError("Claude wall/monotonic clock mapping changed")
+        tick = utc_ns(stamp) + self.offset
+        # JS Date has millisecond resolution. Intersect that tick with the
+        # independently witnessed RPC interval, before looking at any later
+        # dispatch. Use its lower bound consistently, even for sub-ms tools.
+        with self.ev.condition:
+            matches = [rpc for rpc, (_, call, _) in self.ev.bindings.items() if call == cid]
+            if len(matches) != 1 or matches[0] not in self.ev.returned:
+                raise ClaudeError("Missing unique Claude RPC return")
+            returned = self.ev.returned[matches[0]]
+        first = max(tick, returned)
+        if first >= tick + 1_000_000 or first > observed:
+            raise ClaudeError("Claude result timestamp outside RPC interval")
+        return first
 
     def begin(self, body):
         if (body["model"] != self.agent.model or body.get("stream") is not True or
@@ -109,10 +134,9 @@ class Transcript:
                 # A rejected tool still produces a usable result. A disconnected server does not.
                 if errors[cid] != ("downstream_error" if block.get("is_error") else None):
                     raise ClaudeError("Claude tool transport failed")
+                native = self._result_time(cid, event.get("timestamp"), at)
                 self.delivered.add(cid)
-                # Use the first native user-result envelope, cross-checked at the next POST.
-                # If the reader lags behind a later dispatch, the clock rejects that inversion.
-                self.ev.delivered(cid, at, request_id=self.calls[cid][0])
+                self.ev.delivered(cid, native, request_id=self.calls[cid][0])
         elif kind == "result":
             if (not self.initialized or not self.agent.submitted(event) or event.get("permission_denials")
                     or event.get("terminal_reason") != "completed" or event.get("stop_reason") != "end_turn"
