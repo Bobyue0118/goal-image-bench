@@ -294,6 +294,24 @@ class Admission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only its own task folder"):
             check_packet(self.task, upstream=self.upstream)
 
+    def test_historical_release_requires_an_intact_merge(self):
+        self.old_submission()
+        with self.assertRaisesRegex(ValueError, "intact task merge"):
+            freeze(self.root)
+        self.git("checkout", "-q", "--detach", self.upstream)
+        self.git("merge", "-q", "--no-ff", "--no-commit", self.sha)
+        (self.task.path / "README.md").write_text("Edited during integration")
+        self.git("commit", "-qam", "Conflict edit")
+        with self.assertRaisesRegex(ValueError, "integration merge changed"):
+            freeze(self.root)
+
+    def test_shallow_history_cannot_authenticate_an_old_submission(self):
+        self.old_submission()
+        path = self.root.parent / "shallow"
+        self.git("clone", "-q", "--depth=1", self.root.parent.as_uri(), str(path))
+        with self.assertRaisesRegex(ValueError, "complete history"):
+            freeze(path / "tasks")
+
     def test_pack_renamed_task_reuses_verification(self):
         from types import SimpleNamespace
         from unittest.mock import patch
