@@ -123,6 +123,23 @@ class ClaudeAdapter(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing tool results"):
             self.trace.begin(dict(self.request, messages=[{"content": []}]))
 
+    def test_system_reminders_do_not_hide_or_replace_a_result_batch(self):
+        self.trace.expected_results = IDS
+        results = [dict(type="tool_result", tool_use_id=cid) for cid in IDS]
+        batch = dict(role="user", content=results)
+        reminder = dict(role="system", content=[dict(type="text", text="Reminder")])
+        self.trace.begin(dict(self.request, messages=[batch, reminder, reminder]))
+        for tail in (
+            [reminder],
+            [batch, dict(role="assistant", content=[]), reminder],
+            [batch, dict(role="user", content=[]), reminder],
+            [dict(role="user", content=results[::-1]), reminder],
+            [dict(role="user", content=results[:1]), reminder],
+            [batch, dict(role="system", content=results)],
+        ):
+            with self.assertRaises(ValueError):
+                self.trace.begin(dict(self.request, messages=tail))
+
     def test_unsupported_version_and_crash_cannot_submit(self):
         self.ev.observe(dict(type="system", subtype="init", claude_code_version="unknown"), 0)
         with self.assertRaises(MissingEvidence):

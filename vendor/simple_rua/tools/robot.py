@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, Tool
+from pydantic import ValidationError
 
 from simple_rua.system import host
 from .bridge import request as dispatch, stream_request
@@ -27,19 +29,33 @@ def create_server(root, tools):
 
         async def call_tool(self, name, arguments):
             if name not in catalog or name not in tools:
-                return await super().call_tool(name, arguments)
+                try:
+                    return await super().call_tool(name, arguments)
+                except ToolError as exc:
+                    # FastMCP validates built-ins before entering their handlers.
+                    # Synchronize that rejection, then preserve its native reply.
+                    error = exc.__cause__
+                    if streaming and name in tools and isinstance(error, ValidationError):
+                        model = self._tool_manager.get_tool(name).fn_metadata.arg_model
+                        if error.title == model.__name__:
+                            await relay(name, arguments, invalid_arguments=True)
+                    raise
             reply = await request(name, **arguments)
             return as_observation(reply) if "image" in reply else reply["data"]
 
     server = RobotServer("robot", log_level="WARNING")
     send_lock = asyncio.Lock()
 
-    async def request(tool, **args):
+    async def relay(tool, args, *, invalid_arguments=False):
         context = server.get_context().request_context
         if streaming:
             meta = context.meta.model_dump(by_alias=True, exclude_none=True) if context.meta else {}
-            return await stream_request(root, tool, args, context.request_id, meta, send_lock)
+            return await stream_request(root, tool, args, context.request_id, meta, send_lock,
+                                        invalid_arguments=invalid_arguments)
         return dispatch(root, tool, _rpc=context.request_id, **args)
+
+    async def request(tool, /, **args):
+        return await relay(tool, args)
 
     def image(reply):
         return Image(path=root / reply["image"])

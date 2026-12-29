@@ -120,7 +120,7 @@ def reconstruct(program, measured, audit, limit):
     if online != measured["online_ns"] or starts != expected or len(costs) != len(measured["tools"]):
         raise MissingEvidence("Online clock mismatch")
     scripts = {r["call"]: r["duration_ns"] for r in audit["calls"]}
-    ids = [c["id"] for g in groups for c in g["calls"] if c.get("tool") == "run" and c["id"] in starts]
+    ids = [c["id"] for g in groups for c in g["calls"] if causal.executed_script(c) and c["id"] in starts]
     if (
         ids != list(scripts)
         or len(scripts) != len(audit["calls"])

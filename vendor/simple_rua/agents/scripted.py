@@ -30,7 +30,7 @@ async def main(out, policy, *tools):
         if advertised != set(tools):
             raise RuntimeError(f"MCP advertised {advertised}, expected {tools}")
 
-        async def call(name, **kwargs):
+        async def call(name, /, **kwargs):
             # Drain the final reply before closing the MCP transport on a time limit.
             request = asyncio.create_task(session.call_tool(name, kwargs))
             try:

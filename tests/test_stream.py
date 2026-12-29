@@ -32,6 +32,7 @@ from simple_rua.runner import stop_agent
 from simple_rua.tools.bridge import Bridge, stream_request
 from simple_rua.tools.catalog import ToolSpec
 from simple_rua.tools.channel import Packet
+from simple_rua.tools.robot import create_server
 from test_driver import Driver, TickMotion
 
 from gib.evaluator.audit import reconstruct
@@ -353,7 +354,8 @@ class StreamTest(unittest.TestCase):
             spec=spec, render_sample=lambda _: spec.start, public_state=lambda s: s, evaluate=lambda *a: None
         )
         driver = Driver(env, source)
-        bridge = Bridge(self.root, driver, lambda *a, **kw: None, shell=False, driver=driver)
+        shell = any(packet.tool == "run" for packet in packets)
+        bridge = Bridge(self.root, driver, lambda *a, **kw: None, shell=shell, driver=driver)
         returns, samples = {}, []
 
         def reply(packet, result):
@@ -429,6 +431,42 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(driver.runtime.step, 3)
         self.assertEqual(self.source.costs[1]["busy_ns"], 160 * MS)
         self.assertEqual(self.source.costs[3]["busy_ns"], 40 * MS)
+        replay = StreamDecisions(limit_ns=NS, frozen=self.source.groups)
+        other, results, samples = self.drive(replay, packets)
+        self.assertEqual((other.now, results, samples), (driver.now, replies, frames))
+
+    def test_builtin_validation_failure_reaches_the_clock_once(self):
+        from mcp.server.fastmcp.exceptions import ToolError
+
+        (self.root / "trace/adapter.json").write_text("{}")
+        server = create_server(self.root, ["run"])
+        ctx = SimpleNamespace(request_context=SimpleNamespace(meta=None, request_id=58))
+        with patch.object(server, "get_context", return_value=ctx), patch(
+            "simple_rua.tools.robot.stream_request", return_value={"error": "Invalid MCP arguments"}
+        ) as send:
+            with self.assertRaisesRegex(ToolError, "validation error"):
+                asyncio.run(server.call_tool("run", {"command": "wrong field"}))
+            send.assert_awaited_once()
+            self.assertEqual(send.await_args.args[1:4], ("run", {"command": "wrong field"}, 58))
+            self.assertTrue(send.await_args.kwargs["invalid_arguments"])
+
+    def test_rejected_script_preserves_next_call_and_replays_without_script_cost(self):
+        packets = [
+            self.call(1, 5, 10, "run", {"command": "wrong field"}),
+            self.call(2, 15, 20, "clock"),
+        ]
+        packets[0].sender["invalid_arguments"] = True
+        self.end(25)
+        driver, replies, frames = self.drive(self.source, packets)
+        self.assertIn("error", replies[1][1])
+        self.assertIn("data", replies[2][1])
+        self.assertEqual(self.source.costs[1]["duration_ns"], 0)
+        self.assertTrue(self.source.groups[0]["calls"][0]["rejected"])
+        program = json.loads((self.root / "decisions.json").read_text())
+        measured = json.loads((self.root / "target_costs.json").read_text())
+        result = reconstruct(program, measured, dict(calls=[], total_ns=0), NS)
+        self.assertEqual(result["script_count"], 0)
+        self.assertEqual(result["reference_ns"], driver.now)
         replay = StreamDecisions(limit_ns=NS, frozen=self.source.groups)
         other, results, samples = self.drive(replay, packets)
         self.assertEqual((other.now, results, samples), (driver.now, replies, frames))
