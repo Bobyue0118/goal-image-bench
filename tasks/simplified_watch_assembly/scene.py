@@ -29,6 +29,7 @@ def closeup(eye, target, focal):
 
 
 GOAL_CAMERAS = {
+    "station": None,
     "gear_train": closeup((0, -127, 791), (0, -1, 48), 1465),
     "bridge_and_socket": closeup((520, -117, 305), (115, -7, 59), 1840),
     "bridge_and_crown": closeup((208, -657, 927), (0, -14, 52), 2240),

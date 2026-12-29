@@ -10,11 +10,12 @@ The gripping flats on the loose parts are 20–34 mm apart. That spacing lets th
 
 ## Reading the pictures
 
-The initial image and live observations use the standard Franka station camera. The three goal views show the movement close up.
+The initial image, all live observations and Goal 4 use the fixed Franka camera. The first three images show details that are small or hidden in the full view.
 
-1. **Gear train** exposes the wheel sizes, spoke patterns, finish and registration of four pairs of teeth. The steel winding pinion belongs in the small pocket on the right.
-2. **Bridge and socket** shows how the feet span the wheels and where the square side opening meets the winding pinion.
-3. **Bridge and crown** shows the finished movement. The four ruby settings each cover an upper pivot. The knurled crown is outside the rim.
+1. **Gear train (intermediate)** shows the wheel sizes, spoke patterns, finish and registration of four pairs of teeth. The bridge conceals the lower bearings and parts of the train. The steel winding pinion belongs in the small pocket on the right.
+2. **Bridge and socket (intermediate)** shows how the feet span the wheels and where the square side opening meets the winding pinion. The fitted crown hides this opening.
+3. **Bridge and crown** shows the finished movement close up. The four ruby settings each cover an upper pivot. The knurled crown is outside the rim.
+4. **Station view** shows the same finished movement in the complete 960 × 720 frame returned by `observe()` with the Franka at home.
 
 Only the settled assembly is graded. The pictures do not prescribe a route or a sequence of checkpoints.
 
@@ -54,5 +55,3 @@ Run `gib check tasks/simplified_watch_assembly` and `gib verify tasks/simplified
 ## Asset provenance
 
 The task adapts the project’s AsPictured Assembly W1 design, including the balance and screw profiles from `tasks/assembly/projects/w1.py` and geometric primitives from `tasks/assembly/kit.py`. The meshes, collision hulls, mat, perlage, turned finish and Geneva stripes were generated for this submission and may be redistributed with the task. The lettering is rasterized Lato Bold by Łukasz Dziedzic, SIL Open Font License 1.1. No font file, manufacturer CAD, downloaded watch texture or external rendering is included. The robot and oak tabletop are supplied by the benchmark.
-
-`assets/rollout-final.png` is the full final frame at 596.273 s of the selected Astra-6.3 High x Codex rollout. It is included only for review.
