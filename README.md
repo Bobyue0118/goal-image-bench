@@ -29,7 +29,11 @@ Goal Image Bench evaluates **how far** and **how fast** Robot Use Agents (RUAs) 
 </p>
 
 <p align="center">
-  More tasks are on the way. <a href="#contribute-a-task"><strong>The next one could be yours.</strong></a>
+  More tasks are on the way.
+</p>
+
+<p align="center">
+  <a href="#contribute-a-task"><img src="docs/images/readme/join.webp" width="328" alt="Join us as a co-author!"></a>
 </p>
 
 A picture can show what is awkward to say, such as which way a gear faces or where a track crosses over itself. Every task runs in simulation with one Franka Panda arm or two YAM arms. [Browse all tasks](https://github.com/GoalImageBench/goal-image-bench/tree/task/tasks).
@@ -85,15 +89,6 @@ Each cell shows final progress / efficiency.
 | Spice caddy | 0.54 / 0.33 | 0.17 / 0.05 | 0.00 / 0.03 | 0.00 / 0.00 |
 
 </details>
-
-### Looking finished is not enough
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/comparison-dark.webp">
-  <img src="docs/images/readme/comparison-light.webp" width="100%" alt="Three views of the spice caddy. The goal image shows every part seated. GPT-6.3-Astra scores 0.54 with a caddy that looks finished, but its left end board is not fully seated and both red keys are on the table. Opus-5.6 scores 0.17.">
-</picture>
-
-The scorer checks where each part rests and what holds it up. The agent never sees these checks.
 
 ## Contribute a task
 
