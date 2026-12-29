@@ -57,10 +57,10 @@ class DshTest(unittest.TestCase):
     def test_incomplete_evidence_and_terminal(self):
         harness = DeepSeek(self.out, "deepseek-flash", None, stack=self.stack)
         ev = Evaluation(harness, adapter_v1=True)
-        harness.final = harness.session_id = harness.turn_end = None
-        harness.native_calls, harness.native_results = [], []
+        harness.final = harness.session_id = harness.turn_end = harness.unavailable = None
         ev.observe(dict(type="session", sessionId="session1"), 0)
         ev.observe(dict(type="tool_call", tool="shell", callId="other"), 1)
+        ev.observe(dict(type="tool_result", callId="other", status="completed"), 2)
         self.assertIn("shell", ev.violations)
         self.assertIn("missing_dsh_submission", ev.audit()["failures"])
         self.assertFalse(harness._submitted_v1(dict(type="final", reason=dict(kind="max-tokens"))))
@@ -148,7 +148,7 @@ class DshTest(unittest.TestCase):
                         usage=dict(input_tokens=23, output_tokens=1, service_tier="standard"),
                     ),
                 )
-                for j in range(3 if i == 1 else 1):
+                for j in range(4 if i == 1 else 1):
                     if i == 1:
                         block = dict(
                             type="tool_use", id=f"call_{j}", name="mcp__robot__get_robot_spec", input={}
@@ -157,6 +157,8 @@ class DshTest(unittest.TestCase):
                         if j == 2:
                             block["name"] = "mcp__robot__view_image"
                             delta["partial_json"] = json.dumps(dict(path="../obs/start.png"))
+                        if j == 3:
+                            block["name"] = "mcp__robot__nonexistent"
                     else:
                         block, delta = (
                             dict(type="text", text=""),
@@ -245,13 +247,15 @@ class DshTest(unittest.TestCase):
             self.assertEqual(body["thinking"]["type"], "enabled")
             self.assertEqual(body["output_config"]["effort"], "high")
         self.assertIn("Actionable tool error", json.dumps(bodies[2]["messages"]))
+        self.assertIn("unknown tool", json.dumps(bodies[2]["messages"]))
         self.assertIn('"type": "image"', json.dumps(bodies[2]["messages"]))
         failed, first, second = ev.requests(final=True)
         self.assertEqual(failed.status, "failed")
         self.assertLess(failed.end_ns, first.start_ns)
         self.assertEqual(ev.ends[first.id].calls, ("call_0", "call_1", "call_2"))
         self.assertTrue(ev.ends[second.id].final)
-        self.assertLess(ev.calls[first.id][2].at_ns, first.end_ns)
+        self.assertTrue(ev.calls[first.id][2].upper_bound)
+        self.assertEqual(ev.calls[first.id][2].at_ns, first.end_ns)
         previous = first.end_ns
         blocked = 0
         for i, (rpc, arrived) in enumerate(begun):

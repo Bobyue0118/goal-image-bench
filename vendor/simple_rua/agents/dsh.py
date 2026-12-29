@@ -69,7 +69,7 @@ class DeepSeek(Harness):
         # Keep pre-v1 sessions and archived traces on their original exit semantics.
         self.submitted = self._submitted_v1
         self.session_id = self.turn_end = self.final = None
-        self.native_calls, self.native_results = [], []
+        self.unavailable = None
         launch.env.update(GIB_DSH_MODEL=self.model, GIB_DSH_EFFORT=self.effort or "high",
                           GIB_DSH_ROOT=self.test_url or "https://api.deepseek.com/anthropic",
                           GIB_DSH_TOOLS=json.dumps(self.evaluation.tools))
@@ -99,12 +99,19 @@ class DeepSeek(Harness):
                 ev.fail("Invalid DSH session")
             self.session_id = event["sessionId"]
         elif kind == "tool_call":
-            ev.check_tool(event.get("tool"), "mcp__robot__")
-            self.native_calls.append((event.get("callId"), event.get("tool")))
-        elif kind == "tool_result":
-            if event.get("status") not in ("completed", "error"):
-                ev.fail("Invalid DSH tool result")
-            self.native_results.append(event.get("callId"))
+            key, tool = event["callId"], event["tool"]
+            if self.unavailable is not None or not key:
+                ev.fail("Unmatched DSH tool request")
+            if not tool.startswith("mcp__robot__") or tool.removeprefix("mcp__robot__") not in ev.tools:
+                # A proposed name can be rejected locally. No robot action or
+                # waiting interval exists, so this time stays on the agent clock.
+                self.unavailable = key, tool
+        elif kind == "tool_result" and self.unavailable is not None:
+            key, tool = self.unavailable
+            self.unavailable = None
+            if (event.get("callId") != key or event.get("status") != "error"
+                    or (event.get("error") or {}).get("code") != "UNKNOWN_TOOL"):
+                ev.violations.add(tool)
         elif kind == "status" and event["phase"] == "turn_end":
             self.turn_end = event["reason"]
         elif kind == "final":
@@ -136,18 +143,16 @@ class DeepSeek(Harness):
 
     def receipts(self, timed_out):
         ev = self.evaluation
+        if self.unavailable is not None:
+            ev.failures.add("unconfirmed_dsh_rejection")
         attempts = ev.requests()
         if not timed_out:
             if (not self.final or not attempts or len(ev.ends) != len(attempts)
                     or not ev.ends.get(attempts[-1].id) or not ev.ends[attempts[-1].id].final):
                 ev.failures.add("missing_dsh_submission")
-            keys = [(r.id, c) for r in attempts if r.id in ev.ends for c in ev.ends[r.id].calls]
-            emitted = [(c.call_id, "mcp__robot__" + c.tool) for r in attempts
-                       for _, c in sorted(ev.calls.get(r.id, {}).items())]
-            if (self.native_calls != emitted or self.native_results != [c for _, c in keys]
-                    or [cid for cid, _ in emitted] != self.native_results
-                    or set(ev.deliveries) != set(keys) or len(ev.bindings) != len(keys)
-                    or {v[:2] for v in ev.bindings.values()} != set(keys)):
+            keys = {(r.id, c) for r in attempts if r.id in ev.ends for c in ev.ends[r.id].calls}
+            if (ev.deliveries.keys() != keys or len(ev.bindings) != len(keys)
+                    or {v[:2] for v in ev.bindings.values()} != keys):
                 ev.failures.add("incomplete_dsh_tools")
         path = ev.trace / "dsh-requests.jsonl"
         if not path.is_file():

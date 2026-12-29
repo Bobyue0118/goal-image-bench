@@ -25,7 +25,7 @@ function sent(url, body, options, models) {
   if (offered.length !== tools.size || new Set(offered).size !== tools.size || offered.some(t => !tools.has(t)))
     fail('DSH did not offer the approved MCP tools')
   const id = attempt.id + '/' + (++ordinal)
-  active = {id, model: body.model, effective_effort: effort, calls: [], start_ns: now()}
+  active = {id, model: body.model, effective_effort: effort, start_ns: now()}
   write('start', {request_id: id, at_ns: active.start_ns})
 }
 
@@ -43,31 +43,24 @@ function response({model, usage}) {
   if (active.rejection) throw Error(active.rejection)
 }
 
-function chunk(value) {
-  if (!active) fail('DSH emitted an unmeasured provider chunk')
-  if (value.type === 'block-end' && value.block.type === 'tool-call') {
-    active.calls.push({call_id: value.block.id, name: value.block.name, at_ns: now()})
-  } else if (value.type === 'usage') active.usage = value.usage
-}
-
-// Keep the block-closing timestamps private until the native parser validates and seals the message.
-function end(status, blocks = [], end_ns = now()) {
+// DSH can dispatch only after it has assembled the message. Its final list, not
+// the order in which provider blocks close, determines the executable batch.
+function end(status, live, end_ns = now()) {
   if (!active) fail('DSH attempt ended without a service request')
-  const {id, start_ns, model, response_model, tier, effective_effort, calls, usage = {}} = active
+  const {id, start_ns, model, response_model, tier, effective_effort} = active
   if (status === 'completed') {
     if (!response_model) fail('Missing DeepSeek response identity')
-    if (calls.length !== blocks.length || new Set(calls.map(c => c.call_id)).size !== calls.length)
-      fail('Invalid or inconsistent DSH tool list')
-    batch = calls.map(({call_id, name, at_ns}, index) => {
-      if (!tools.has(name) || call_id !== blocks[index].id || name !== blocks[index].name)
-        fail('Invalid DSH tool identity or order')
-      write('call', {request_id: id, call_id, tool: name.slice('mcp__robot__'.length), at_ns, index})
+    const calls = live.blocks().filter(b => b.type === 'tool-call')
+    if (new Set(calls.map(c => c.id)).size !== calls.length) fail('Repeated DSH call ID')
+    batch = calls.filter(c => tools.has(c.name)).map(({id: call_id, name}, index) => {
+      write('call', {request_id: id, call_id, tool: name.slice('mcp__robot__'.length),
+                     at_ns: end_ns, upper_bound: true, index})
       return {request_id: id, call_id}
     })
   }
   last = {request_id: id, at_ns: end_ns, calls: batch.map(c => c.call_id), outcome: status}
   write('end', last)
-  const row = {id, start_ns, end_ns, status, model, response_model, tier, effective_effort, usage,
+  const row = {id, start_ns, end_ns, status, model, response_model, tier, effective_effort, usage: live?.usage ?? {},
                timing_source: 'dsh.messages'}
   fs.writeSync(receipts, JSON.stringify(row, (_, n) => typeof n === 'bigint' ? JSON.rawJSON(String(n)) : n) + '\n')
   active = undefined
@@ -77,11 +70,11 @@ function finish(kind, live) {
   const at = now()
   if (active?.rejection || kind === 'max-tokens') {
     const reason = active?.rejection ?? 'Truncated DSH response'
-    end('failed', [], at)
+    end('failed', live, at)
     fail(reason)
   }
   const status = kind === 'error' ? 'failed' : kind === 'aborted' ? 'cancelled' : 'completed'
-  end(status, status === 'completed' ? live.blocks().filter(b => b.type === 'tool-call') : [], at)
+  end(status, live, at)
   attempt = undefined
 }
 
@@ -102,7 +95,11 @@ async function call(id, invoke) {
   return result
 }
 
-globalThis.__dsh = {begin, sent, response, chunk, finish, submit, call, rpc, retry: () => end('failed')}
+function allowed(name) {
+  if (!tools.has(name)) fail('Unapproved DSH tool execution')
+}
+
+globalThis.__dsh = {begin, sent, response, finish, submit, call, rpc, allowed, retry: () => end('failed')}
 patch({
   '../dsh-llm-deepseek/lib/index.js': [
     ['const response = await fetch(messagesURL, {',
@@ -113,9 +110,11 @@ patch({
   ],
   '../dsh-agent-loop/lib/index.js': [
     ['const stream = preparedCall?.stream(request)', '__dsh.begin(live.attemptId, request); const stream = preparedCall?.stream(request)'],
-    ['live.push(chunk);', '__dsh.chunk(chunk); live.push(chunk);'],
     ['if (!started) throw error;', '__dsh.finish(signal.aborted ? "aborted" : "error"); if (!started) throw error;'],
     ['const finish = live.finish;', 'const finish = live.finish; __dsh.finish(finish.kind, live);'],
+  ],
+  '../dsh-tools/lib/shared-DQyaYz78.js': [
+    ['state.bodyInvoked = true;', '__dsh.allowed(exec.name); state.bodyInvoked = true;'],
   ],
   '../dsh-mcp-client/lib/index.js': [
     ['result = await client.callTool({', 'result = await __dsh.call(execution.callId, () => client.callTool({'],
