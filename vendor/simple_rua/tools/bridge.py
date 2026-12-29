@@ -17,24 +17,11 @@ from simple_rua.system import host
 from . import sandbox
 
 
-def request(root, tool, *, _rpc=None, **args):
-    sender = dict(rpc_id=str(_rpc), client_pid=os.getpid(), sent_ns=time.monotonic_ns())
-    with host.control_client(root, timeout=95) as (s, token):
-        if token is not None:
-            sender["token"] = token
-        s.sendall(json.dumps([tool, args, sender], allow_nan=False).encode() + b"\n")
-        with s.makefile("rb") as stream:
-            reply = json.loads(stream.readline())
-            if reply.pop("_receipt", False):
-                s.sendall(f"{time.monotonic_ns()}\n".encode())
-    if "error" in reply:
-        raise ValueError(reply["error"])
-    return reply
-
-
 async def stream_request(root, tool, args, rpc_id, meta, send_lock, *, invalid_arguments=False):
     """Keep the stdio reader live while the simulation owns a pending reply."""
-    sender = dict(rpc_id=rpc_id, client_pid=os.getpid(), sent_ns=time.monotonic_ns(), mcp_meta=meta)
+    sender = dict(rpc_id=rpc_id, client_pid=os.getpid(), sent_ns=time.monotonic_ns())
+    if meta is not None:
+        sender["mcp_meta"] = meta
     if invalid_arguments:
         sender["invalid_arguments"] = True
     loop = asyncio.get_running_loop()

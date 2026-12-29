@@ -11,7 +11,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
 from simple_rua.system import host
-from .bridge import request as dispatch, stream_request
+from .bridge import stream_request
 
 
 def create_server(root, tools):
@@ -48,11 +48,9 @@ def create_server(root, tools):
 
     async def relay(tool, args, *, invalid_arguments=False):
         context = server.get_context().request_context
-        if streaming:
-            meta = context.meta.model_dump(by_alias=True, exclude_none=True) if context.meta else {}
-            return await stream_request(root, tool, args, context.request_id, meta, send_lock,
-                                        invalid_arguments=invalid_arguments)
-        return dispatch(root, tool, _rpc=context.request_id, **args)
+        rpc = context.request_id if streaming else str(context.request_id)
+        meta = context.meta.model_dump(by_alias=True, exclude_none=True) if streaming and context.meta else None
+        return await stream_request(root, tool, args, rpc, meta, send_lock, invalid_arguments=invalid_arguments)
 
     async def request(tool, /, **args):
         return await relay(tool, args)
