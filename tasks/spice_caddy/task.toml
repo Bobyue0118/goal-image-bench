@@ -7,3 +7,6 @@ time_limit_s = 900
 
 [images]
 goals = ["assembled"]
+
+[submission]
+evaluation = "261229-083558-spice_caddy-eval-claude-e6e72faaf845"
