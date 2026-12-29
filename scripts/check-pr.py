@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from gib.registry import REVIEW_FRAME, load, task_id
+from gib.registry import REVIEW_FRAME, check_task_size, load, task_id
 from gib.registry.branch import resolve
 from gib.registry.history import common_base, git
 from gib.registry.release import check_packet
@@ -29,6 +29,15 @@ if "PR_TITLE" in os.environ:
     title = os.environ["PR_TITLE"]
     if not title.startswith(prefix) or not title[len(prefix) :].strip():
         raise SystemExit(f"Use the PR title '{prefix}<brief>'.")
+# Use the submitted Git tree even if the checkout has filtered or omitted files.
+sizes = {}
+for record in git(".", "ls-tree", "-rlz", head, "--", folder).split(b"\0")[:-1]:
+    info, path = record.split(b"\t", 1)
+    mode, _, _, size = info.split()
+    if mode not in (b"100644", b"100755"):
+        raise SystemExit("Only regular files are allowed in a task.")
+    sizes[path.decode().removeprefix(f"{folder}/")] = int(size)
+check_task_size(sizes)
 if folder.is_symlink() or any(p.is_symlink() for p in folder.rglob("*")):
     raise SystemExit("No symlinks in task submissions.")
 if not (folder / "README.md").is_file():

@@ -182,8 +182,7 @@ def submit(args, task, out, entry):
     packet = submission(receipt, report, entry)
     if task.digest() != entry["task_sha256"]:
         raise ValueError("Task changed before submission")
-    select(task, receipt["id"])
-    write_json(task.path / "submission.json", packet)
+    select(task, receipt["id"], packet=packet)
     print(task.path / "submission.json")
 
 

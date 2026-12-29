@@ -11,7 +11,7 @@ from PIL import Image
 from simple_rua.recording.decisions import FORMAT
 
 from gib.agents import ASTRA, OPUS, Session
-from gib.registry import REVIEW_FRAME, create, load, select, write_json
+from gib.registry import MAX_TASK_BYTES, REVIEW_FRAME, create, load, select, write_json
 from gib.registry.branch import digest
 from gib.registry.evidence import evaluation, identity, read, run_key, submission, validate_live
 from gib.registry.history import snapshot
@@ -190,6 +190,77 @@ class Admission(unittest.TestCase):
         Image.new("RGB", (480, 360)).save(path / REVIEW_FRAME)
         with self.assertRaisesRegex(ValueError, "resolution"):
             check_packet(self.task)
+
+    def test_task_size_includes_review_files_and_tracked_caches(self):
+        folder = self.task.path
+        self.review_frame(folder)
+        write_json(folder / "submission.json", self.packet())
+        used = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+        with (folder / "README.md").open("wb") as f:
+            f.truncate(25 * 1024 * 1024 - used)
+        cache = folder / "__pycache__" / "ignored.pyc"
+        cache.parent.mkdir()
+        cache.write_bytes(b"x")
+        self.assertIn("OK", self.cli("check", folder))
+        self.git("add", "-f", str(cache))
+        with self.assertRaisesRegex(ValueError, "26214401 bytes.*26214400 bytes.*by 1 byte") as error:
+            self.task.check()
+        self.assertEqual(len(str(error.exception).splitlines()), 6)
+        self.assertIn("README.md", str(error.exception).splitlines()[1])
+
+    def test_pr_counts_each_blob_path_in_head_not_history_or_worktree(self):
+        folder = self.task.path
+        self.review_frame(folder)
+        write_json(folder / "submission.json", self.packet())
+        (folder / "README.md").write_text("Test")
+        script = Path(__file__).resolve().parents[1] / "scripts/check-pr.py"
+        command = [sys.executable, "-IB", script, self.base, "HEAD"]
+        # Highly compressible, identical blobs under two paths. Leave neither in the checkout.
+        paths = [folder / "assets" / ".hidden", folder / "__pycache__" / "forced.pyc"]
+        for path in paths:
+            path.parent.mkdir(exist_ok=True)
+            with path.open("wb") as f:
+                f.truncate(MAX_TASK_BYTES // 2)
+        self.git("add", "-f", "tasks")
+        self.git("commit", "-qm", "Oversized package")
+        for path in paths:
+            path.unlink()
+        result = subprocess.run(command, cwd=self.root.parent, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("25 MiB", result.stderr)
+        for path in paths:
+            self.assertIn(str(path.relative_to(folder)), result.stderr)
+        self.commit()
+        subprocess.check_output(command, cwd=self.root.parent)
+
+    def test_pack_checks_final_bytes_before_replacing_either_file(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from gib.evaluator.flow import submit
+
+        folder = self.task.path
+        receipt = evaluation(self.run, self.entry)
+        write_json(self.run / "evaluation.json", receipt)
+        manifest, packet = folder / "task.toml", folder / "submission.json"
+        args = SimpleNamespace(cmd="pack", run=self.run, verification=None)
+        with patch("gib.evaluator.flow.rescore", return_value=read(self.run / "score.json")):
+            submit(args, self.task, self.run.parent / "pack", self.entry)
+            expected = manifest.read_bytes(), packet.read_bytes()
+            used = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+            select(load(folder), "old")
+            write_json(packet, {"old": True})
+            before = manifest.read_bytes(), packet.read_bytes()
+            with (folder / "README.md").open("wb") as f:
+                f.truncate(MAX_TASK_BYTES - used + 1)
+                task = load(folder)
+                entry = identity(task, digest())
+                with self.assertRaisesRegex(ValueError, "26214401 bytes"):
+                    submit(args, task, self.run.parent / "pack", entry)
+                self.assertEqual((manifest.read_bytes(), packet.read_bytes()), before)
+                f.truncate(MAX_TASK_BYTES - used)
+            submit(args, task, self.run.parent / "pack", entry)
+            self.assertEqual((manifest.read_bytes(), packet.read_bytes()), expected)
 
     def test_pr_task_id_is_unique_and_title_uses_it(self):
         existing = self.sha

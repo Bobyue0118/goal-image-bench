@@ -32,12 +32,12 @@ Complete all 15 items in the [PR template](.github/pull_request_template.md). Gi
 
 ### Submission
 
-- [ ] **Required files and images** — The task contains its code, assets, receipt and review frame. Its scene reproduces the initial PNG and every goal PNG.
+- [ ] **Required files and images** — The task folder is at most 25 MiB and includes the code, assets, receipt and review frame. The scene reproduces the initial PNG and every goal PNG.
 - [ ] **Asset provenance** — I documented asset sources and redistribution permissions, and explained any custom Newton patch.
 - [ ] **Submission check** — `gib check tasks/my_task --submission` passed for the revision in this PR.
 - [ ] **Evaluated commit in branch history** — The selected evaluation's Git commit is an ancestor of the submitted revision.
 
-Keep reference and model videos local. You do not need to upload or link them.
+Keep reference and model videos, extra previews and debug files in the repository’s local `output/` folder. You do not need to upload or link them.
 
 ## Initial state stability
 
@@ -56,6 +56,10 @@ If you deliberately enlarge or shrink an object beyond a plausible size, includi
 To rename a task, move its folder and update `task.id` together. Edit `task.name` independently. Keep the selected evaluation, its receipt and the evaluated commit in the branch history. Describe the rename in the PR. A metadata-only change requires no new reference or model run.
 
 ## What to include
+
+The complete task folder must be **25 MiB (26,214,400 bytes) or smaller**. CI sums the file sizes under `tasks/<id>/` at the PR head before Git compression. Identical files count once per path. Git history and pack size do not affect the total.
+
+Run `gib check tasks/my_task` locally. This check includes uncommitted files and skips untracked files in `__pycache__/`. Allow space for source code, documentation, assets, the initial image, every goal image, the full-resolution review frame and the generated `submission.json`.
 
 | Path inside the task | Purpose |
 |---|---|
