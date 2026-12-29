@@ -43,6 +43,7 @@ class Transcript:
         self.attempt = 0
         self.last = None
         self.calls = {}
+        self.local = set()
         self.messages = set()
         self.expected_results = None
         self.seen = set()
@@ -124,15 +125,22 @@ class Transcript:
                     raise ClaudeError("Claude call identity mismatch")
                 self.seen.add(cid)
         elif kind == "user":
-            errors = {m["id"]: m.get("mcp_error_source") for m in event["tool_result_meta"]}
+            results = {m["id"]: m for m in event["tool_result_meta"]}
             for block in event["message"]["content"]:
                 if block["type"] != "tool_result":
                     continue
                 cid = block["tool_use_id"]
                 if cid not in self.seen or cid in self.delivered:
                     raise ClaudeError("Unexpected Claude tool result")
-                # A rejected tool still produces a usable result. A disconnected server does not.
-                if errors[cid] != ("downstream_error" if block.get("is_error") else None):
+                meta = results[cid]
+                if cid in self.local:
+                    # Claude can reject a proposal without ever sending it to MCP.
+                    if (block.get("is_error") is not True or meta.get("mcp_error_source")
+                            or not (meta.get("call_ended") == "target_unavailable" or meta.get("input_invalid") is True)):
+                        raise ClaudeError("Unconfirmed local Claude tool rejection")
+                    self.delivered.add(cid)
+                    continue
+                if meta.get("mcp_error_source") != ("downstream_error" if block.get("is_error") else None):
                     raise ClaudeError("Claude tool transport failed")
                 native = self._result_time(cid, event.get("timestamp"), at)
                 self.delivered.add(cid)
@@ -140,7 +148,7 @@ class Transcript:
         elif kind == "result":
             if (not self.initialized or not self.agent.submitted(event) or event.get("permission_denials")
                     or event.get("terminal_reason") != "completed" or event.get("stop_reason") != "end_turn"
-                    or not self.last or self.last.outcome != "completed" or self.last.calls or self.last.final
+                    or not self.last or self.last.outcome != "completed" or self.expected_results or self.last.final
                     or self.calls.keys() != self.delivered):
                 raise ClaudeError("Incomplete Claude submission")
             self.last = replace(self.last, final=True)
@@ -152,6 +160,7 @@ class Stream:
 
     def __init__(self, transcript, rid):
         self.trace, self.id = transcript, rid
+        self.proposed = []
         self.calls = []
         self.usage = {}
         self.message = self.block = self.reason = None
@@ -192,22 +201,29 @@ class Stream:
                 return
             if self.block["type"] == "tool_use":
                 cid, name = self.block["id"], self.block["name"]
-                # Empty input_json_delta is valid for a no-argument tool with initial input={}.
-                raw = "".join(self.args)
-                args = decode_json(raw, "tool input") if raw else self.block["input"]
-                if (not isinstance(args, dict) or cid in self.trace.calls or not name.startswith(PREFIX)
-                        or name[len(PREFIX):] not in self.trace.ev.tools):
-                    raise ClaudeError("Invalid Claude tool call")
+                if not cid or cid in self.trace.calls:
+                    raise ClaudeError("Missing or duplicate Claude tool ID")
                 self.trace.calls[cid] = self.id, self.message, name
-                self.trace.ev.emit(ToolCallEmitted(self.id, cid, name[len(PREFIX):], at, len(self.calls)))
-                self.calls.append(cid)
+                self.proposed.append(cid)
+                # The native client normalizes valid JSON and handles unknown tools
+                # and malformed JSON locally. Only MCP calls create simulator work.
+                try:
+                    json.loads("".join(self.args) or "{}")
+                except json.JSONDecodeError:
+                    self.trace.local.add(cid)
+                else:
+                    if name.startswith(PREFIX) and name[len(PREFIX):] in self.trace.ev.tools:
+                        self.trace.ev.emit(ToolCallEmitted(self.id, cid, name[len(PREFIX):], at, len(self.calls)))
+                        self.calls.append(cid)
+                    else:
+                        self.trace.local.add(cid)
             self.index += 1
             self.block = None
         elif kind == "message_delta":
             self.reason = obj["delta"].get("stop_reason") or self.reason
             self.usage.update(self.trace.agent.counters(obj.get("usage") or {}))
         elif kind == "message_stop":
-            if self.block is not None or self.reason != ("tool_use" if self.calls else "end_turn"):
+            if self.block is not None or self.reason != ("tool_use" if self.proposed else "end_turn"):
                 raise ClaudeError("Truncated or unsupported Claude stop")
             self.stopped = True
         else:
@@ -217,7 +233,7 @@ class Stream:
         if outcome == "completed":
             if not self.stopped:
                 raise ClaudeError("Incomplete Claude stream")
-            self.trace.expected_results = tuple(self.calls)
+            self.trace.expected_results = tuple(self.proposed)
         end = InferenceEnded(self.id, at, tuple(self.calls), outcome=outcome)
         self.trace.last = end
         self.trace.ev.emit(end)

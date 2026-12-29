@@ -94,10 +94,39 @@ class ClaudeAdapter(unittest.TestCase):
                     Transcript(self.agent).begin(self.request),
                 )
         self.assertFalse(self.ev.calls)
-        events[2]["delta"]["partial_json"] = '{"bad":'
-        with self.assertRaisesRegex(ValueError, r"tool input \(JSONDecodeError, length=7, offset=7\)"):
-            forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), self.trace.begin(self.request))
+
+    def test_local_cli_rejections_must_be_confirmed_and_never_dispatch(self):
+        events = list(messages(1))
+        events[1]["content_block"]["name"] = "mcp__robot__missing"
+        events[5]["delta"]["partial_json"] = '{"bad":'
+        stream = self.trace.begin(self.request)
+        self.ev.emit(InferenceStarted(stream.id, time.monotonic_ns()))
+        forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), stream)
         self.assertFalse(self.ev.calls)
+        self.assertEqual(self.ev.ends[stream.id].calls, ())
+        self.assertEqual(self.trace.expected_results, IDS)
+        self.trace.observe(dict(type="assistant", message=dict(
+            id="msg_1", content=[events[i]["content_block"] for i in (1, 4)])), 0)
+        for cid, cause in zip(IDS, (dict(call_ended="target_unavailable"), dict(input_invalid=True))):
+            row = dict(type="user", tool_result_meta=[dict(id=cid, **cause)],
+                       message=dict(content=[dict(type="tool_result", tool_use_id=cid, is_error=True)]))
+            for wrong in (dict(id=cid), dict(id=cid, mcp_error_source="downstream_unreachable", **cause)):
+                with self.assertRaisesRegex(ValueError, "Unconfirmed"):
+                    self.trace.observe(dict(row, tool_result_meta=[wrong]), 1)
+            self.trace.observe(row, 1)
+        self.assertEqual(self.trace.delivered, set(IDS))
+        self.assertFalse(self.ev.deliveries)
+        self.ev.observe_rpc({self.agent.mcp_id_key: IDS[0]}, 1, time.monotonic_ns())
+        with self.assertRaisesRegex(MissingEvidence, "reached MCP"):
+            self.ev.refresh()
+
+    def test_native_normalization_and_duplicate_ids(self):
+        events = list(messages(1))
+        events[2]["delta"]["partial_json"] = "[]"
+        events[4]["content_block"]["id"] = IDS[0]
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), self.trace.begin(self.request))
+        self.assertEqual(self.ev.calls["claude-1"][0].call_id, IDS[0])
 
     def test_malformed_sse_redacts_payload(self):
         stream = self.trace.begin(self.request)
