@@ -202,6 +202,15 @@ git worktree add --detach ../trusted-task "$base"
 python -IB ../trusted-task/scripts/check-pr.py "$base" HEAD
 ```
 
+## Replay or rescore a saved run
+
+Check out the commit recorded in `evaluation.json` and set `RUN_DIR` to the saved evaluation directory. Neither command calls the model.
+
+```bash
+gib rescore tasks/my_task --run "$RUN_DIR"
+gib replay tasks/my_task --run "$RUN_DIR"
+```
+
 ## PR description
 
 Open a PR containing only the task folder. Use the title `Add task <task_id>: <brief>`, replacing the placeholders with the exact folder ID and a short description. For example, `Add task simplified_watch_assembly: Fit the gear train, bridge and crown`.
