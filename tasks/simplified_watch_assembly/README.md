@@ -55,3 +55,5 @@ Run `gib check tasks/simplified_watch_assembly` and `gib verify tasks/simplified
 ## Asset provenance
 
 The task adapts the project’s AsPictured Assembly W1 design, including the balance and screw profiles from `tasks/assembly/projects/w1.py` and geometric primitives from `tasks/assembly/kit.py`. The meshes, collision hulls, mat, perlage, turned finish and Geneva stripes were generated for this submission and may be redistributed with the task. The lettering is rasterized Lato Bold by Łukasz Dziedzic, SIL Open Font License 1.1. No font file, manufacturer CAD, downloaded watch texture or external rendering is included. The robot and oak tabletop are supplied by the benchmark.
+
+`assets/rollout-final.png` contains the full final frame of the selected Astra-6.3 High x Codex evaluation at 592.054 s. It is included only for review.

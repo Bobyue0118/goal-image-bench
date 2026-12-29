@@ -7,3 +7,6 @@ time_limit_s = 600
 
 [images]
 goals = ["gear_train", "bridge_and_socket", "bridge_and_crown", "station"]
+
+[submission]
+evaluation = "261228-201352-simplified_watch_assembly-eval-codex-2972d0c86777"
