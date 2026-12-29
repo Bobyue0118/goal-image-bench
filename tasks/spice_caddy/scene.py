@@ -7,7 +7,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
-from gib.sdk import Camera, Scene
+from gib.sdk import Scene
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -24,18 +24,14 @@ def part(name):
 
 
 def setup(label: str) -> Scene:
-    cameras = {
-        "initial": None,
-        "assembled": None,
-        "detail": Camera((-0.246, -0.423, 0.256), (0, 0, 0.070), fx=1590, fy=1590),
-        "right_end": Camera((0.352, -0.278, 0.360), (0, 0, 0.055), fx=1560, fy=1560),
-    }
-    scene = Scene(camera=cameras[label])
+    if label not in ("initial", "assembled"):
+        raise ValueError(f"Unknown spice caddy layout {label!r}")
+    scene = Scene(camera=None)
     layout = json.loads((ASSETS / "layout.json").read_text())
     materials = json.loads((ASSETS / "materials.json").read_text())
     with np.load(ASSETS / "hulls.npz") as colliders:
         for key, obj in layout.items():
-            xyzq = obj["initial" if label == "initial" else "assembled"]
+            xyzq = obj[label]
             hulls = [trimesh.convex.convex_hull(colliders[name]) for name in obj["hulls"]]
             body = "caddy_" + key
             jar = key in ("pepper", "salt", "paprika")

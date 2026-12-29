@@ -1,8 +1,8 @@
 # Wedged spice caddy
 
-Assemble a tabletop carrier from nine loose parts. The two pale end boards slide over the tenons of a walnut tray. A dark tapered key passes through the exposed mortise at each end. The turned handle has two narrow journals that must enter blind sockets in the boards. The images also specify which of the three sealed spice jars belongs in each well.
+Assemble a tabletop carrier from nine loose parts. The two pale end boards slide over the tenons of a walnut tray. A dark tapered key passes through the exposed mortise at each end. The turned handle has two narrow journals that must enter blind sockets in the boards. The goal image also specifies which of the three sealed spice jars belongs in each well.
 
-The first goal uses the live dual YAM view. The second shows the same completed carrier from the front left, close enough to read the joinery, the shoulders of the handle and the spices through the glass. The third looks down from the opposite end to show how the second key seats against the outer face. Both wrist cameras retain the station calibration.
+The initial image and the single goal use the standard dual YAM view, with the fixed external camera above the two wrist cameras. In the goal, the handle spans the upright boards and a red key is visible just outside each board. The jars hold pepper, salt and paprika from left to right in the external view.
 
 ## Physical model and reference
 
