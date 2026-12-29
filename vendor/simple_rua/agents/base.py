@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from simple_rua import PACKAGE
 from simple_rua.system import host
 
+# A conservative worker may have to compute a long stretch of physics before
+# returning a tool result. This host transport limit never advances the task clock.
+ROBOT_TIMEOUT_S = 1800
+
 
 class ToolError(RuntimeError):
     """The registered MCP tool returned isError, with a working transport."""
@@ -97,6 +101,8 @@ class Harness(ABC):
     model_required = True
     session_env = ()
     efforts = ()
+    adapter_v1 = False
+    mcp_id_key = None
     audited = False
     fast_tier = False
 
@@ -151,7 +157,7 @@ class Harness(ABC):
 
     @staticmethod
     def submitted(event):
-        """True only for an explicit final submission. Otherwise use successful process exit."""
+        """Identify a native submission marker. An exit code alone cannot seal an Adapter v1 run."""
         return False
 
     @staticmethod
@@ -182,6 +188,11 @@ class Harness(ABC):
     def receipts(self, timed_out):
         ev = self.evaluation
         requests = ev.requests()
+        if ev.v1:
+            if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
+                ev.failures.add("incomplete_telemetry")
+            return [dict(request=r.id, model=r.model, effort=self.effort, effort_source="invocation",
+                         tier=None, timing_source=r.timing_source, status=r.status) for r in requests]
         if (not requests or ev.inflight or any(
                 r.status != "completed" or r.start_ns is None or r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")

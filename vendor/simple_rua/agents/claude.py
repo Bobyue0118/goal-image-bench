@@ -4,6 +4,8 @@ import os
 from uuid import uuid4
 
 from simple_rua.system import host
+from .adapter import AllOf, Immediate, ToolResult
+from .claude_relay import ClaudeError, Transcript, messages
 from .base import Harness, Launch, Opening, stream_json_events, stream_json_submitted
 
 
@@ -15,6 +17,15 @@ class Claude(Harness):
     submitted = staticmethod(stream_json_submitted)
 
     audited = True
+    adapter_v1 = True
+    mcp_id_key = "claudecode/toolUseId"
+
+    def dispatch_condition(self, call, history):
+        # The benchmark robot exports no readOnlyHint. Claude Code serializes these calls.
+        return ToolResult(history[-1].call_id) if history else Immediate()
+
+    def resume_condition(self, inference, history):
+        return AllOf(*(ToolResult(call.call_id) for call in history))
 
     @classmethod
     def check_launch(cls, argv, model, effort):
@@ -33,6 +44,13 @@ class Claude(Harness):
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
         kind = event.get("type")
+        if ev.v1:
+            try:
+                self.transcript.observe(event, stamp)
+            except (KeyError, TypeError, ValueError) as exc:
+                ev.fail(str(exc) if isinstance(exc, ClaudeError) else
+                        f"Claude native evidence mismatch ({type(exc).__name__})")
+                return
         if kind == "assistant":
             # Exclude text, tool input and images from the online clock's working set.
             msg = event["message"]
@@ -54,6 +72,9 @@ class Claude(Harness):
         from simple_rua.recording.otlp import collector
         from .claude_timing import select
         evidence = getattr(self, "evaluation", None)
+        if evidence and evidence.v1:
+            self.transcript = Transcript(self)
+            launch.env["ANTHROPIC_BASE_URL"] = self.stack.enter_context(messages(self, launch))
         url = self.stack.enter_context(collector(self.out / "trace/claude-timing.jsonl", select,
                                                receive=evidence.receive if evidence else None))
         launch.env.update(CLAUDE_CODE_ENABLE_TELEMETRY="1", CLAUDE_CODE_ENHANCED_TELEMETRY_BETA="1",

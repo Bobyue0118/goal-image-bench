@@ -84,11 +84,14 @@ def collect(proc, trace, agent, log, harness=None, host_timing=False):
     return code
 
 
-def stop_agent(proc, cleanup):
+def stop_agent(proc, cleanup, *, deadline=False):
     try:
         if proc.poll() is None:
-            host.terminate_agent(proc)
-        # Keep telemetry receivers alive while the CLI flushes final requests.
+            # A graceful group stop can turn an unfinished motion into a
+            # synthetic MCP disconnect, and can even trigger a new model call.
+            # At the deployment deadline the controller has sealed its prefix.
+            host.terminate_agent(proc, force=deadline)
+        # Keep receivers alive until the process and its outstanding writes drain.
         try:
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
@@ -160,7 +163,10 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
                       environment=f"{type(env).__module__}:{type(env).__qualname__}", task=spec.task_id,
                       instruction=spec.instruction or "", robot=spec.get_robot_spec(), tools=sorted(bridge.allowed),
                       goal=bool(spec.goals), goals=spec.goal_list(), metadata=spec.metadata)
-    with (trace / "session.jsonl").open("x") as events, (trace / "stderr.log").open("x") as err, \
+    evidence = getattr(harness, "evaluation", None)
+    buffered = evidence and evidence.v1 and getattr(harness, "probe_stderr", False)
+    stderr = evidence.probe_file("stderr.log") if buffered else trace / "stderr.log"
+    with (trace / "session.jsonl").open("x") as events, stderr.open("a" if buffered else "x") as err, \
             Recorder(out, spec) as recorder, ThreadPoolExecutor(1) as pool, termination(stop) as signals, \
             bridge.serve() as server, host.steady_timers(spec.fps):
         try:
@@ -209,7 +215,8 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
         finally:
             stop.set()
             if proc is not None:
-                stop_agent(proc, cleanup)
+                deadline = bool(evidence and evidence.v1 and driver and driver.timed_out)
+                stop_agent(proc, cleanup, deadline=deadline)
                 try:
                     code = future.result()
                 finally:

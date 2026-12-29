@@ -1,30 +1,29 @@
 """Target-time execution shared by simulated robots.
 
 The decision source supplies absolute target nanoseconds at causal boundaries.
-Only the owner thread advances physics. Host time can pace tentative
-work, but never selects a committed target time.
+Only the owner thread advances physics, up to a confirmed target time.
 """
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import os
 import time
 
 from simple_rua.environment import Frame, bridge_call
-from .decisions import MissingEvidence
-from .lookahead import Exposure, Lookahead
 from .target import Camera, NS, TargetClock
+
+
+@dataclass
+class Exposure:
+    row: dict
+    mono_ns: int
+    wall_ns: int
+    rgb: object = None
 
 
 class TargetDriver:
     client_clock = True
 
-    def __init__(self, env, source, *, camera=Camera(), image_ns=0, lookahead=False,
-                 render_history=0, render_on_commit=False):
-        if render_on_commit and render_history:
-            raise ValueError("Deferred rendering has no speculative history to rebuild")
-        self.render_on_commit = render_on_commit
+    def __init__(self, env, source, *, camera=Camera(), image_ns=0):
         self.env, self.spec, self.source = env, env.spec, source
         self.camera, self.image_ns = camera, image_ns
         meta = self.spec.metadata
@@ -39,16 +38,7 @@ class TargetDriver:
         self.timed_out = False
         self.recent = deque(maxlen=3 + camera.hz * camera.latency_ns // NS)
         self.steps = []
-        # Committed simulation samples only. Never keep a second history of RGB buffers.
-        self.render_history = deque(maxlen=render_history if lookahead else 0)
-        self.lookahead = lookahead
-        self.ahead = None
         self.motion_call = None
-        if lookahead:
-            meta.update(lookahead_rate=Lookahead.RATE / 100, lookahead_window_ns=Lookahead.WINDOW_NS,
-                        lookahead_video_bytes=Lookahead.VIDEO_BYTES, lookahead_state_bytes=Lookahead.STATE_BYTES,
-                        render_history=render_history,
-                        render_on_commit=render_on_commit)
 
     def timestamp(self, event, host_ns):
         # The collector thread can report a submission before the owner has
@@ -66,14 +56,12 @@ class TargetDriver:
                         data=dict(seq=self.seq, call=bridge_call.get(), start_ns=start,
                                   end_ns=self.now, **data))
 
-    def snapshot(self, target_ns, steps):
+    def snapshot(self):
         start = time.monotonic_ns()
         row = self.runtime.snapshot()
-        row["host"] = dict(physics_pid=os.getpid(), measured_ns=time.monotonic_ns(), advances=steps)
-        return Exposure(row, start, time.time_ns(), target_ns)
-
-    def render_inputs(self, row):
-        return row
+        row["host"] = dict(physics_pid=os.getpid(), measured_ns=time.monotonic_ns(), advances=self.steps)
+        self.steps = []
+        return Exposure(row, start, time.time_ns())
 
     def render(self, exposure):
         timing = exposure.row["host"]
@@ -93,48 +81,33 @@ class TargetDriver:
                       gripper_gap_m=state.get("width"), host=timing, target_ns=self.now,
                       terminal=terminal)
         if not terminal:
-            if self.render_history.maxlen:
-                self.render_history.append(self.render_inputs(row))
             self.recent.append(frame)
             self.frame += 1
         return frame
 
     def sample(self, terminal=False):
-        exposure = self.snapshot(self.now, self.steps)
-        self.steps = []
+        exposure = self.snapshot()
         self.render(exposure)
         return self.evaluate(exposure, terminal)
 
-    def advance_tick(self, steps, *, tentative=False):
+    def advance_tick(self):
         start = time.monotonic_ns()
         with self.runtime.lock:
-            if tentative:
-                if not self.runtime.advance(tentative=True):
-                    return False
-            else:
-                self.runtime.advance()
-        steps.append((start, time.monotonic_ns()))
-        return True
+            self.runtime.advance()
+        self.steps.append((start, time.monotonic_ns()))
 
     def until(self, end, job=None):
         """Complete the tick before an equal-time exposure, even at the deadline."""
         if type(end) is not int or end < self.now:
             raise ValueError(f"Invalid target boundary {end} at {self.now} ns")
         end = min(end, self.clock.limit)
-        if self.ahead is not None:
-            ahead, self.ahead = self.ahead, None
-            try:
-                ahead.resolve(end)
-            except (ValueError, RuntimeError, OSError) as exc:
-                # Infrastructure failures must not become ordinary MCP tool feedback.
-                raise MissingEvidence("Failed to commit speculative simulation") from exc
         p = self.runtime
         while self.now < end:
             exposure = self.camera.exposure(self.frame)
             tick = (p.tick + 1) * self.period
             self.now = min(end, exposure, tick)
             if self.now == tick:
-                self.advance_tick(self.steps)
+                self.advance_tick()
             if self.now == exposure:
                 self.recorder.append(self.sample(), self.bridge.publish)
             if job is not None and "result" in job:
@@ -156,11 +129,6 @@ class TargetDriver:
 
     def complete(self, key, tool, meta):
         self.source.after(key, self.now)
-
-    def released(self):
-        """Only a completed response handoff starts an idle lookahead window."""
-        if self.lookahead and not self.stop.is_set() and self.runtime.is_idle():
-            self.ahead = Lookahead(self)
 
     def read_clock(self):
         """Read target time after begin() has accounted for this decision."""
@@ -206,25 +174,21 @@ class TargetDriver:
     def stream(self, stop, server, recorder, bridge):
         self.stop, self.recorder, self.bridge = stop, recorder, bridge
         poll = getattr(self.source, "poll", None)
-        worker = ThreadPoolExecutor(1, thread_name_prefix="camera") if self.lookahead else nullcontext()
-        with self.open_runtime(stop) as self.runtime, worker as self.renderer:
+        with self.open_runtime(stop) as self.runtime:
             yield self.sample()
-            while not stop.is_set():
-                ahead = self.ahead
-                if self.lookahead:
-                    delay = ahead.delay() if ahead else None
-                    server.timeout = .03 if delay is None else min(.03, delay)
-                server.handle_request()
-                if poll is not None and not stop.is_set():
-                    target = poll(self.now)
-                    if target is not None and target >= self.clock.limit:
-                        self.until(self.clock.limit)
-                if (ahead is not None and self.ahead is ahead and not stop.is_set()
-                        and ahead.delay() == 0):
-                    ahead.advance()
-            start = self.now
-            if not self.timed_out:
-                self.until(self.source.finish(self.now))
+            if getattr(self.source, "streaming", False) is True:
+                from .execution import Execution
+                start = Execution(self, server).run(stop)
+            else:
+                while not stop.is_set():
+                    server.handle_request()
+                    if poll is not None and not stop.is_set():
+                        target = poll(self.now)
+                        if target is not None and target >= self.clock.limit:
+                            self.until(self.clock.limit)
+                start = self.now
+                if not self.timed_out:
+                    self.until(self.source.finish(self.now))
             if (self.now + 500) // 1000 > recorder.pts:
                 recorder.append(self.sample(terminal=True), bridge.publish)
             self.record("timeout" if self.timed_out else "finish", start)

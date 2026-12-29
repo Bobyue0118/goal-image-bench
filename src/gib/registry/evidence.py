@@ -82,6 +82,8 @@ def check_verify(report, entry):
 
 
 def validate_live(run, entry):
+    from simple_rua.recording import causal
+
     from gib.evaluator.audit import reconstruct
 
     meta = read(run / "entry.json")
@@ -98,15 +100,29 @@ def validate_live(run, entry):
     ):
         raise ValueError("Missing or inconsistent script audit")
     program = read(run / "trace/decisions.json")
+    costs = read(run / "trace/target_costs.json")
+    limit = entry["time_limit_s"] * 10**9
     recorded = [r["request"] for r in permission["receipts"] if "request" in r]
-    if recorded and recorded[: len(program["requests"])] != [g["request"] for g in program["requests"]]:
+    attempts = [g["request"] for g in program["requests"]]
+    if program["schema"] == causal.FORMAT:
+        from simple_rua.agents.evidence import AdapterEvidence
+        from simple_rua.recording.stream import certify
+
+        path = run / "trace/adapter-events.jsonl"
+        if permission.get("adapter") != dict(version=1, events_sha256=digest(path)):
+            raise ValueError("Missing or altered adapter evidence")
+        completed = [g["request"] for g in program["requests"] if g["outcome"] == "completed"]
+        if len(recorded) != len(permission["receipts"]) or recorded not in (attempts, completed):
+            raise ValueError("Model receipts disagree with the adapter trace")
+        events = AdapterEvidence()
+        events.read_probe(path, journal=True)
+        events.refresh(final=True)
+        certify(events, program["requests"], timed_out=costs["online_ns"] == limit)
+    elif "adapter" in permission or any("delay_ns" in g for g in program["requests"]):
+        raise ValueError("Adapter evidence requires the streaming decision format")
+    elif recorded and recorded[: len(attempts)] != attempts:
         raise ValueError("Model receipts disagree with the decision trace")
-    timing = reconstruct(
-        program,
-        read(run / "trace/target_costs.json"),
-        audit,
-        entry["time_limit_s"] * 10**9,
-    )
+    timing = reconstruct(program, costs, audit, limit)
     if timing != read(run / "timing.json"):
         raise ValueError("Episode timing mismatch")
     score = read(run / "score.json")

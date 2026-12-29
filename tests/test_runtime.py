@@ -296,29 +296,14 @@ class RuntimeTests(unittest.TestCase):
                     ["motion.begin", "safety.trigger", "safety.end", "motion.end"],
                 )
 
-    def test_lookahead_defaults_and_explicit_override(self):
+    def test_eval_has_no_prediction_switches(self):
         from gib.cli import parser
-        from gib.runtime.session import serial_reason
 
         cli = parser()
-        default = cli.parse_args(["eval", "task"])
-        enabled = cli.parse_args(["eval", "task", "--lookahead"])
-        disabled = cli.parse_args(["eval", "task", "--no-lookahead"])
-        for station in OFFICIAL:
-            device = resolve(station)
-            task = SimpleNamespace(branch=None)
-            self.assertIsNone(serial_reason(device, task, default))
-            self.assertIsNone(serial_reason(device, task, enabled))
-            self.assertEqual(serial_reason(device, task, disabled), "disabled")
-            task.branch = {"patch_sha256": "custom"}
-            self.assertEqual(serial_reason(device, task, default), "patch_without_restore")
-            with self.assertRaisesRegex(ValueError, "rewindable"):
-                serial_reason(device, task, enabled)
-            task.branch["rewindable"] = True
-            self.assertEqual(serial_reason(device, task, default), "patch_default_serial")
-            self.assertEqual(serial_reason(device, task, disabled), "disabled")
-            self.assertIsNone(serial_reason(device, task, enabled))
-            self.assertEqual(serial_reason(device, task, None), "frozen_decisions")
+        self.assertNotIn("lookahead", vars(cli.parse_args(["eval", "task"])))
+        for option in ("--lookahead", "--no-lookahead"):
+            with self.subTest(option=option), patch("sys.stderr"), self.assertRaises(SystemExit):
+                cli.parse_args(["eval", "task", option])
 
     def test_patch_capabilities_and_solver_history(self):
         from gib.evaluator.episode import Driver

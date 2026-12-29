@@ -113,13 +113,16 @@ Use `--save --replace` to explicitly replace existing PNGs. Without `--save`, pr
 
 ## Model evaluation
 
-`gib eval` and `gib suite` support four agent CLIs. Install your chosen CLI on `PATH`. Use your own GPU and model quota. Run `bash scripts/setup-agent.sh` once per installation.
+`gib eval` and `gib suite` share the [Harness Adapter contract](docs/harness-adapter.md). Check the [tested versions and supported modes](docs/harness-adapter.md#implemented-linux-modes) before installing a CLI on `PATH`. Use your own GPU and model quota. Run `bash scripts/setup-agent.sh` once per installation.
 
 | CLI | Example selection | Setup |
 |---|---|---|
 | Codex | `--profile astra-high` | Sign in to Codex with access to `gpt-6.3-astra`. Fast is optional with `--fast`. |
 | Claude Code | `--profile opus-high` | Sign in to Claude Code or set `ANTHROPIC_API_KEY` with access to `claude-opus-5-6`. |
-| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` and choose a Gemini model supported by your CLI. |
+| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` and leave `AGY_USE_LOGIN` unset. |
+| DeepSeek Harness | `--agent dsh --model "$DEEPSEEK_MODEL" --effort high` | Install the pinned `@deepseek-ai/dsh` npm package and set `DEEPSEEK_API_KEY`. |
+| Kimi Code | `--agent kimi --model "$KIMI_MODEL"` | Install the pinned `@moonshot-ai/kimi-code` npm package and set `MOONSHOT_API_KEY`. |
+| Qwen Code | `--agent qwen --model "$QWEN_MODEL"` | Install the pinned `@qwen-code/qwen-code` npm package. Set `DASHSCOPE_API_KEY` and `QWEN_BASE_URL` to use an official DashScope Chat Completions API root. |
 | OpenCode v2 | `--agent opencode --model "$OPENCODE_MODEL"` | Choose a `provider/model` that supports images and tools. See [provider setup](docs/architecture.md#agent-sessions). |
 
 **Commit the task before a model run.** Include the scene, scorer, reference, images, assets, manifest and any simulator patch. Unrelated work elsewhere in the repository can stay uncommitted. Preview and reference verification work while you edit.

@@ -23,7 +23,7 @@ Use a full Git checkout. The static job validates the receipt against an ancesto
 
 Use a fresh verification and model run for v2 when migrating from v1. Rebuild task patches against the new base. Earlier episodes belong to the platform revision that produced them. Replay old decisions there when investigating historical results. A frozen replay cannot be submitted as a new model attempt.
 
-`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. Video packets are checked against the frame index. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, protection counts and private lookahead statistics. Pre-encoded frames include both compression and mux time. The report separates checkpoint capture, restoration and RTX history rebuild time, and counts discarded complete ticks. These costs can overlap.
+`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, and protection events. Historical traces may also contain counters for discarded work. Rendering and encoding can overlap.
 
 ## Freeze and evaluate a release
 
@@ -41,7 +41,9 @@ Replace the placeholder with a release file. The suite command uses the operator
 uv sync --frozen
 source .venv/bin/activate
 python -m unittest discover -s tests
-SIMPLE_RUA_CODEX_FIXTURE=1 SIMPLE_RUA_CLI_FIXTURES=1 python -m unittest discover -s tests
+SIMPLE_RUA_CODEX_FIXTURE=1 SIMPLE_RUA_CLI_FIXTURES=1 QWEN_ADAPTER_CLI="$(command -v qwen)" python -m unittest discover -s tests
 ```
 
-The optional fixtures exercise the installed Codex, Claude Code, Antigravity and OpenCode CLIs against loopback servers with isolated homes. They test MCP transport and timing without spending model quota. For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates camera projection, the first exposure after a cut, and serial versus speculative execution with rigid bodies, rope, cloth and wrist protection. Run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_deployment.py` for both stations through the real CLI and MCP transport. The temporary tasks measure gripper motion to exercise the verification harness. They are test fixtures only and are never installed as contributor templates. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.
+The optional fixtures exercise the [seven pinned CLIs](harness-adapter.md#implemented-linux-modes) against loopback servers with isolated homes. Install all seven on `PATH` for full coverage. Check the skip list for missing clients. To run just these cases, append `-p 'test_adapter_*.py'`. The fixtures test MCP transport and timing without spending model quota. A fixture run is ineligible for submission.
+
+For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates camera projection, explicit scene resets and agreement between uninterrupted and partitioned advancement through a protection event with rigid bodies, rope and cloth. Run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_deployment.py` for both stations through the real CLI and MCP transport. The temporary tasks measure gripper motion to exercise the verification harness. They are test fixtures only and are never installed as contributor templates. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.

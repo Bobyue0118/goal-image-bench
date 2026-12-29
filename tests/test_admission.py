@@ -1,5 +1,6 @@
 """Synthetic records exercise the eligibility boundary without using any online model."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from PIL import Image
-from simple_rua.recording.decisions import FORMAT
+from simple_rua.recording.decisions import FORMAT, MissingEvidence
 
 from gib.agents import ASTRA, OPUS, Session
 from gib.registry import MAX_TASK_BYTES, REVIEW_FRAME, create, load, select, write_json
@@ -98,6 +99,23 @@ class Admission(unittest.TestCase):
         flags = [agent, "--model", HARNESSES[agent].evaluation_model(model)]
         if effort:
             flags.extend(["--effort", effort])
+        if agent == "opencode":
+            flags = [
+                "opencode",
+                "--standalone",
+                "run",
+                *flags[1:],
+                "--agent",
+                "robot",
+                "--title",
+                "SimpleRUA",
+                "--format",
+                "json",
+                "--file",
+                "../obs/start.png",
+                "--",
+                "Check the scene",
+            ]
         write_json(self.run / "trace/invocation.json", dict(launch, argv=flags))
         write_json(
             self.run / "trace/permissions.json",
@@ -147,6 +165,53 @@ class Admission(unittest.TestCase):
                 script_count=1,
             ),
         )
+
+    def test_streaming_receipts_bind_attempts_and_source_log(self):
+        from simple_rua.recording import causal
+
+        from gib.registry import evidence
+
+        trace = self.run / "trace"
+        program = read(trace / "decisions.json")
+        program["schema"] = causal.FORMAT
+        group = program["requests"][0]
+        group.update(outcome="completed", delay_ns=0, final=False, resume={"result": 1})
+        group["calls"][0].update(
+            rpc_id=3, call_id="a", arguments={}, delay_ns=0, dispatch="now", upper_bound=False
+        )
+        write_json(trace / "decisions.json", program)
+        events = trace / "adapter-events.jsonl"
+        at = 500 + 100 * 10**9 - 1
+        facts = [
+            dict(kind="start", request_id="one", at_ns=500),
+            dict(kind="call", request_id="one", at_ns=at, index=0, call_id="a", tool="run"),
+            dict(kind="end", request_id="one", at_ns=at + 1, calls=["a"]),
+            dict(kind="bind", request_id="one", call_id="a", rpc_id=3, sent_ns=at),
+            dict(kind="ingress", rpc_id=3, at_ns=at),
+            dict(kind="returned", rpc_id=3, at_ns=at + 20),
+            dict(kind="delivered", request_id="one", call_id="a", at_ns=at + 50),
+        ]
+        events.write_text("".join(json.dumps(dict(f, recorded_ns=at + 100)) + "\n" for f in facts))
+        permissions = read(trace / "permissions.json")
+        permissions["adapter"] = dict(version=1, events_sha256=evidence.digest(events))
+        write_json(trace / "permissions.json", permissions)
+        self.assertTrue(validate_live(self.run, self.entry)["eligible"])
+        write_json(trace / "decisions.json", dict(program, schema=FORMAT))
+        with self.assertRaisesRegex(ValueError, "streaming decision format"):
+            validate_live(self.run, self.entry)
+        group["calls"][0]["delay_ns"] = 1
+        write_json(trace / "decisions.json", program)
+        with self.assertRaisesRegex(MissingEvidence, "dispatch delay"):
+            validate_live(self.run, self.entry)
+        group["calls"][0]["delay_ns"] = 0
+        write_json(trace / "decisions.json", program)
+        permissions["receipts"][0].pop("request")
+        write_json(trace / "permissions.json", permissions)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            validate_live(self.run, self.entry)
+        events.write_bytes(b"altered")
+        with self.assertRaisesRegex(ValueError, "altered"):
+            validate_live(self.run, self.entry)
 
     def test_exact_limits_and_release(self):
         result = self.packet()
@@ -563,9 +628,7 @@ class Admission(unittest.TestCase):
         ):
             out = self.run.parent / f"{cmd}-{warning.name}"
             out.mkdir()
-            args = SimpleNamespace(
-                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
-            )
+            args = SimpleNamespace(cmd=cmd, git_commit=self.sha, verification=self.run, session=session)
             with (
                 self.subTest(cmd=cmd, warning=warning),
                 chdir(out),  # Keep MuJoCo's native warning log inside the test directory.

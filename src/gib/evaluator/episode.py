@@ -79,9 +79,6 @@ class Episode:
             public["safety"] = state["safety"]
         return public
 
-    def reset_render_history(self):
-        self.p.sensor.reset_history()
-
     def render_sample(self, row):
         world = self.p.sensor.world
         world.place(row["q"], row["poses"])
@@ -102,21 +99,14 @@ class Episode:
 
 
 class Driver(TargetDriver):
-    def __init__(self, env, source, *, lookahead=False):
-        # Warm RTX temporal filters with the last seven valid camera poses after a cut.
-        super().__init__(env, source, lookahead=lookahead, render_history=7)
-
     @contextmanager
     def open_runtime(self, stop):
         with wp.ScopedDevice("cpu"):
             p = self.env.embodiment.create_controller(self.env.p.folder, self, stop)
-        yield Runtime(p, rewindable=self.lookahead, patched=self.env.p.task.branch is not None)
+        yield Runtime(p, rewindable=False)
 
-    def render_inputs(self, row):
-        return {key: row[key] for key in ("tick", "q", "poses")}
-
-    def snapshot(self, target_ns, steps):
-        exposure = super().snapshot(target_ns, steps)
+    def snapshot(self):
+        exposure = super().snapshot()
         row = exposure.row
         poses = row["poses"]
         if not row["tick"]:

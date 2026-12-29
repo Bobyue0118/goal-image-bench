@@ -28,24 +28,27 @@ The platform owns the lighting, white oak maps and wrist mounts. The external ca
 
 The evaluator resolves a station once. Static registration is a closed list maintained by the platform. It accepts no author-provided device code. The controller translates commands to drive targets and reads measurements. Only the runtime advances Newton. Both stations use the [same protection policy](../protocols/deployment-v2.md#whole-robot-protection). Physical retreat never restores the world or clears render history.
 
-Each idle checkpoint combines Newton integration and scratch state, controller state and the protection history. Checkpoints belong to one world and one action boundary. Restore the last solver interval privately to rebuild derived contacts. The public observation, rendering input and privileged scoring record are separate projections of the physical sample. None of those projections is used to restore physics.
+The driver advances physics only to confirmed target times. While it awaits a call or a confirmed deadline it leaves the simulation, camera and recorder unchanged. A delayed call can require computing many intervening ticks. The public observation, rendering input and privileged scoring record are separate projections of the same physical sample. Only confirmed frames reach the video encoder. Its bounded queue can wait for capacity without dropping frames.
 
-During a rewindable live evaluation the driver may advance physics, render and encode at up to 0.95× while waiting for a tool call. The recorder withholds tentative packets, observations and scores. An anticipated wrist limit stops tentative advancement. Recompute that interval on the confirmed timeline. A cut keeps every exposure through the requested time. If only physics advanced too far, the renderer stays untouched. Otherwise the encoder starts a new prediction chain, the renderer recreates the camera render products and clears accumulation. Up to seven valid exposures warm the new temporal filters. Reauthoring unchanged cloth face counts alongside positions and bounds invalidates stale Kit mesh buffers. The last three observations and one spare retain original RGB. A deeper cut can require rebuilding the delivery tail and its matching video packets. No discarded exposure is published. Lighting noise can differ after a cut.
+Scene initialization and explicit changes of scene still clear the renderer's temporal history. Ordinary motion and protective retreats run continuously. The controller samples both wrists on dual YAM even when no motion is active. Solver state restoration remains available to isolated regression tests.
 
 The evaluator supplies the goals in manifest order, then the actual initial camera observation, with public calibration and robot information. It owns the evaluation clock and motions. The model's script interpreter sees its working directory and read-only observations. Scoring receives a separate copy of the state log and goal coordinates through a short-lived process. No author scoring function participates in the online controller.
 
 ## Agent sessions
 
-`gib eval` and `gib suite` share the same session options. The evaluator asks the session to start a SimpleRUA harness. It receives request intervals and public tool calls through the same interface for every CLI. The registry applies the submission criteria after the score and the clock audit are complete. A run can be valid for research even if its model is ineligible for task admission.
+`gib eval` and `gib suite` use the [Harness Adapter contract](harness-adapter.md). Each integration reports three kinds of events, identifies the matching MCP transactions and declares its dispatch and resume conditions. The common scheduler owns the clock. The registry applies the submission criteria after the score and clock audit are complete. A run can be valid for research even if its model is ineligible for task admission.
 
 | Entry | Model and timing |
 |---|---|
 | `--agent codex --model gpt-6.3-astra --effort high` | `--profile astra-high` is the default. Codex supplies request spans, response events and model receipts. Only Codex supports `--fast`. |
-| `--agent claude --model claude-opus-5-6 --effort high` | `--profile opus-high` selects Claude Code. Provider request IDs link CLI output to `claude_code.llm_request` spans. The response supplies the model. The checked CLI invocation supplies effort. |
-| `--agent agy --model "$GEMINI_MODEL"` | With `GEMINI_API_KEY`, a per-run loopback relay attaches the ordered images and times the provider stream. The optional Linux SSH account mode (`AGY_USE_LOGIN=1`) uses CLI response durations and permits gated reads of the episode PNGs. |
+| `--agent claude --model claude-opus-5-6 --effort high` | `--profile opus-high` selects Claude Code. A private relay observes the Messages response. Native tool-result events confirm delivery. |
+| `--agent dsh --model "$DEEPSEEK_MODEL" --effort high` | Headless DeepSeek Messages. The client probe checks the selected effort and tool list on each request. |
+| `--agent kimi --model "$KIMI_MODEL"` | Native Moonshot transport with opening image attachments. |
+| `--agent qwen --model "$QWEN_MODEL"` | DashScope Chat Completions. Qwen reads the supplied PNGs using the robot image tool. |
+| `--agent agy --model "$GEMINI_MODEL"` | With `GEMINI_API_KEY`, a per-run loopback relay attaches the ordered images and times the provider stream. The login transport lacks the required timing evidence. |
 | `--agent opencode --model "$OPENCODE_MODEL"` | OpenCode v2 uses a private provider alias to route streaming chat completions through the timing relay. Use an [OpenCode model](https://opencode.ai/docs/console/models/) with the OpenAI-compatible chat completions endpoint as `opencode/<model>`. For another provider, set `GIB_OPENCODE_BASE_URL` to its API root, including any `/v1` suffix, and choose `provider/<model>`. Set `OPENCODE_API_KEY` for the selected endpoint if required. |
 
-The relays listen on loopback. They use a per-session token and forward generation requests to the configured endpoint. Timing records contain no request bodies or provider keys. Tool time stays on the robot clock. The validator rejects incomplete telemetry. A CLI step that includes tool execution cannot stand in for a provider interval.
+The relays listen on loopback and restrict access to the session. Timing records contain no request bodies or provider keys. The validator rejects incomplete telemetry. A CLI step that includes tool execution cannot stand in for a provider interval. See the [supported modes](harness-adapter.md#implemented-linux-modes) for the boundaries measured in each client.
 
 ## Evaluation history
 
@@ -89,16 +92,9 @@ Changes are limited to `cord.py`, `fabric.py` and the bodies of `_configure_flex
 
 The path and syntax checks catch mistaken edits. They cannot establish the semantics of arbitrary Python. A patch runs inside the simulation process. Code review, separate credentials and an isolated machine or disposable environment are essential before evaluating outside submissions. A local receipt or digest establishes internal consistency only. The maintainers' own rerun is the independent measurement.
 
-### Optional idle restoration for flexible solvers
+### Historical solver declarations
 
-Tasks with a physics patch run serially by default, including in `gib suite`. Declaring `rewindable = true` under `[simulator]` tells the evaluator that the patch supports restoration. The operator must also pass `--lookahead` to `gib eval` to enable it. Serial runs skip restoration probes and snapshot capture.
-
-To declare restoration support, implement both methods on the task's `_FlexSolver`.
-
-- `save_state(self)` returns a dictionary with string keys and numeric NumPy arrays covering all additional state, including random or integration history that affects future motion. A solver with no additional state can return an empty dictionary.
-- `restore_state(self, state)` restores those fields without advancing time or publishing an event. The platform copies arrays in both directions.
-
-When an operator enables lookahead on a patch, the platform tests the initial interval twice from a restored state and checks the saved arrays at each restore. A missing declaration or failed validation stops that run. Reviewers must also compare recorded actions through contacts and multiple cuts against `--no-lookahead`. An initial check cannot prove all later solver behavior. The default Newton path already covers rigid, rope and cloth state. Most tasks need no patch.
+The parser still accepts a boolean `rewindable` field in an older task's `[simulator]` table. It has no effect on execution. New patches need only the two digests described above. The evaluation driver never requests a checkpoint from a solver.
 
 ## Adding an official station
 
