@@ -269,6 +269,31 @@ class Admission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "intact task merge"):
             freeze(self.root)
 
+    def test_trust_only_an_exact_framework_tip_merged_into_main(self):
+        self.old_submission()
+        root = self.root.parent
+
+        def commit(tree, *parents):
+            flags = [arg for parent in parents for arg in ("-p", parent)]
+            return self.git("commit-tree", tree + "^{tree}", *flags, "-m", "Fixture")
+
+        main = commit(self.base + "^", self.base + "^")
+        synced = commit(self.base, main, self.base)
+        later = commit(self.upstream, synced, self.upstream)
+        row = check_packet(self.task, upstream=later)
+        self.assertEqual(row["verified_simulator_sha256"], self.entry["simulator_sha256"])
+        for invalid in (
+            commit(self.upstream, main, self.upstream),  # The task forked at an unpublished intermediate.
+            commit(self.upstream, main, self.base),  # Merge changed the framework.
+            commit(self.base, main, self.base, self.upstream),  # Octopus merge.
+        ):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "first-parent"):
+                check_packet(self.task, upstream=invalid)
+        from gib.registry.history import trusted_base
+
+        ordinary = commit(self.sha, main, self.sha)
+        self.assertFalse(trusted_base(root, ordinary, self.sha))
+
     def test_old_base_does_not_cover_changed_inputs_or_resigned_packet(self):
         self.old_submission()
         self.git("merge", "-q", "--no-ff", self.upstream)
@@ -304,6 +329,49 @@ class Admission(unittest.TestCase):
         self.git("commit", "-qam", "Conflict edit")
         with self.assertRaisesRegex(ValueError, "integration merge changed"):
             freeze(self.root)
+
+    def test_original_evaluation_after_site_removal(self):
+        from unittest.mock import patch
+
+        from gib.registry import site_migration
+        from gib.registry.history import git
+
+        root = self.root.parent
+        (root / "site").mkdir()
+        (root / "site/sample").write_text("unrelated")
+        self.git("add", "site")
+        original_tree = self.git("write-tree")
+        site_tree = self.git("rev-parse", original_tree + ":site")
+        self.git("restore", "--staged", "site")
+
+        # Only the new history exists. Hold the original commit bytes in memory.
+        new = self.sha
+        old_parent = self.git("commit-tree", original_tree, "-m", "Before removal")
+        raw = git(root, "cat-file", "commit", new)
+        original = raw.replace(self.git("rev-parse", "HEAD^{tree}").encode(), original_tree.encode(), 1)
+        original = original.replace(self.base.encode(), old_parent.encode(), 1)
+        old = git(root, "hash-object", "-t", "commit", "--stdin", data=original).decode().strip()
+        self.sha = old
+        self.launch("codex", ASTRA, "high")
+        receipt = evaluation(self.run, self.entry)
+        with self.assertRaises(ValueError):
+            check_evaluation(self.task, receipt)
+        proof = (new, (old_parent, self.base))
+        with (
+            patch.object(site_migration, "SITE_TREE", site_tree),
+            patch.dict(site_migration.EVALUATIONS, {old: proof}),
+        ):
+            check_evaluation(self.task, receipt)
+            with self.assertRaisesRegex(ValueError, "PR history"):
+                check_evaluation(self.task, receipt, head=self.base)
+            for bad in [(new, (self.base, self.base)), (new, (old_parent, new)), (self.base, *proof[1:])]:
+                with self.subTest(bad=bad), patch.dict(site_migration.EVALUATIONS, {old: bad}):
+                    with self.assertRaises(ValueError):
+                        check_evaluation(self.task, receipt)
+            with patch.object(site_migration, "SITE_TREE", "0" * 40), self.assertRaises(ValueError):
+                check_evaluation(self.task, receipt)
+        with self.assertRaises(ValueError):
+            git(root, "cat-file", "-t", old)
 
     def test_shallow_history_cannot_authenticate_an_old_submission(self):
         self.old_submission()
