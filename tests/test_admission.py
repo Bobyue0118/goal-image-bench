@@ -203,6 +203,24 @@ class Admission(unittest.TestCase):
         audit.update(rounds=trials, selected_round=2, calls=trials[2])
         write_json(audit_file, audit)
         self.assertTrue(validate_live(self.run, self.entry)["eligible"])
+        # A late batch can include a reply beyond the deadline. Require its
+        # complete source identity and leave the frozen timing unchanged.
+        with events.open("a") as stream:
+            for kind, stamp in (("start", at + 60), ("end", at + 70)):
+                row = dict(kind=kind, request_id="later", at_ns=stamp, recorded_ns=at + 110)
+                if kind == "end":
+                    row.update(calls=[], final=True)
+                print(json.dumps(row), file=stream)
+        permissions["adapter"]["events_sha256"] = evidence.digest(events)
+        permissions["receipts"].append(dict(permissions["receipts"][0], request="later"))
+        write_json(trace / "permissions.json", permissions)
+        self.assertEqual(validate_live(self.run, self.entry)["timing"], read(self.run / "timing.json"))
+        permissions["receipts"][-1]["request"] = "unrelated"
+        write_json(trace / "permissions.json", permissions)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            validate_live(self.run, self.entry)
+        permissions["receipts"].pop()
+        write_json(trace / "permissions.json", permissions)
         trials[0][0]["exit_code"] = 1
         write_json(audit_file, audit)
         with self.assertRaisesRegex(ValueError, "exit codes"):

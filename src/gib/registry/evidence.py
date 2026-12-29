@@ -111,13 +111,20 @@ def validate_live(run, entry):
         path = run / "trace/adapter-events.jsonl"
         if permission.get("adapter") != dict(version=1, events_sha256=digest(path)):
             raise ValueError("Missing or altered adapter evidence")
-        completed = [g["request"] for g in program["requests"] if g["outcome"] == "completed"]
-        if len(recorded) != len(permission["receipts"]) or recorded not in (attempts, completed):
-            raise ValueError("Model receipts disagree with the adapter trace")
         events = AdapterEvidence()
         events.read_probe(path, journal=True)
         events.refresh(final=True)
-        certify(events, program["requests"], timed_out=costs["online_ns"] == limit)
+        timed_out = costs["online_ns"] == limit
+        certify(events, program["requests"], timed_out=timed_out)
+        completed = [g["request"] for g in program["requests"] if g["outcome"] == "completed"]
+        expected = [attempts, completed]
+        if timed_out:
+            # A single journal read can reveal multiple sealed responses across
+            # the cutoff. Only the certified prefix contributes to the score.
+            sealed = [s.request_id for s in events.ordered() if s.request_id in events.ends]
+            expected.extend([sealed, [rid for rid in sealed if events.ends[rid].outcome == "completed"]])
+        if len(recorded) != len(permission["receipts"]) or recorded not in expected:
+            raise ValueError("Model receipts disagree with the adapter trace")
         check_script_trials(run / "trace", audit)
     elif "adapter" in permission or any("delay_ns" in g for g in program["requests"]):
         raise ValueError("Adapter evidence requires the streaming decision format")
