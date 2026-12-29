@@ -27,7 +27,7 @@ class Antigravity(GeminiAdapter, Harness):
         if step.get("step_type") == "tool":
             tool = step.get("tool_name")
             if tool == "read_file":
-                if step["state"] in ("ACTIVE", "DONE"):
+                if not self.login and step["state"] in ("ACTIVE", "DONE"):
                     ev.native(tool, step["step_index"], step["state"] == "ACTIVE", stamp)
             else:
                 ev.check_tool(tool, "mcp_robot_")
@@ -38,7 +38,9 @@ class Antigravity(GeminiAdapter, Harness):
             from .transport import requests
             yield from requests(trace, cls.name)
             return
-        if (trace / "adapter.json").exists():
+        steps = trace / "agy-steps.jsonl"
+        login = steps.is_file()
+        if (trace / "adapter.json").exists() and not login:
             raise ValueError("Antigravity Adapter v1 lacks provider receipts")
         # Account mode exposes completed, timed steps through the CLI itself.
         seen = {}
@@ -59,6 +61,8 @@ class Antigravity(GeminiAdapter, Harness):
                         raise ValueError(f"Conflicting Antigravity step usage: {key}")
                     continue
                 seen[key] = usage
+                if login:
+                    continue
                 complete = {"input_tokens", "output_tokens"} <= usage.keys()
                 interval = {}
                 if "duration_seconds" in step:
@@ -67,6 +71,11 @@ class Antigravity(GeminiAdapter, Harness):
                                     timing_source="agy.agent_response")
                 yield ModelRequest(key, **interval, points={"receipt": row["mono_ns"]}, usage=usage,
                                    model=model, status="completed" if complete else "partial")
+        if login:
+            with steps.open() as stream:
+                for line in stream:
+                    data = json.loads(line)
+                    yield ModelRequest(**data, usage=seen.get(data["id"], {}))
 
     @classmethod
     def native_usage(cls, trace):
@@ -104,12 +113,14 @@ class Antigravity(GeminiAdapter, Harness):
         settings.parent.mkdir(exist_ok=True)
         if login or v1:
             gate = shlex.quote(str(Path(__file__).with_name("agy_permissions.py")))
-            mode = f" v1 {shlex.quote(str(self.probe))}" if v1 else ""
+            mode = f" {'login' if login else 'v1'} {shlex.quote(str(self.probe))}" if v1 else ""
             cmd = f"""{shlex.quote(sys.executable)} -ISB {gate}{mode} || echo '{{"decision":"deny"}}'"""
             hook = dict(matcher=".*", hooks=[dict(type="command", command=cmd, timeout=5)])
             hooks = dict(PreToolUse=[hook])
             if v1:
                 hooks["PostToolUse"] = [hook]
+                if login:
+                    hooks["PreInvocation"] = hook["hooks"]
             (path.parent / "hooks.json").write_text(json.dumps(dict(robot=hooks)))
         if login:
             permissions["deny"].remove("read_file(*)")

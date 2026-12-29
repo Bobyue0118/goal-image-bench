@@ -119,7 +119,7 @@ Use `--save --replace` to explicitly replace existing PNGs. Without `--save`, pr
 |---|---|---|
 | Codex | `--profile astra-high` | Sign in to Codex with access to `gpt-6.3-astra`. Fast is optional with `--fast`. |
 | Claude Code | `--profile opus-high` | Sign in to Claude Code or set `ANTHROPIC_API_KEY` with access to `claude-opus-5-6`. |
-| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` and leave `AGY_USE_LOGIN` unset. |
+| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` for API access. For an existing SSH file-based login with CLI 1.6.5, set `AGY_USE_LOGIN=1` and `GEMINI_MODEL=gemini-4-neon-high`. |
 | DeepSeek Harness | `--agent dsh --model "$DEEPSEEK_MODEL" --effort high` | Install the pinned `@deepseek-ai/dsh` npm package and set `DEEPSEEK_API_KEY`. |
 | Kimi Code | `--agent kimi --model "$KIMI_MODEL"` | Install the pinned `@moonshot-ai/kimi-code` npm package and set `MOONSHOT_API_KEY`. |
 | Qwen Code | `--agent qwen --model "$QWEN_MODEL"` | Install the pinned `@qwen-code/qwen-code` npm package. Set `DASHSCOPE_API_KEY` and `QWEN_BASE_URL` to use an official DashScope Chat Completions API root. |

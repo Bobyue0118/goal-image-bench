@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -228,10 +229,58 @@ class AntigravityAdapter(unittest.TestCase):
             self.rpc(step=3)
         self.assertFalse(self.ev.bindings)
 
-    def test_no_login(self):
-        with self.assertRaisesRegex(RuntimeError, "AGY_USE_LOGIN"):
-            self.agent.prepare_adapter(True)
+    def test_login_requires_supported_cli(self):
+        with patch.object(self.agent, "version", return_value="1.6.1"):
+            with self.assertRaisesRegex(RuntimeError, "AGY_USE_LOGIN"):
+                self.agent.prepare_adapter(True)
         self.assertIn("incomplete_telemetry", self.ev.audit()["failures"])
+
+    def test_login_uses_live_planner_step_and_counts_initial_retry(self):
+        self.enterContext(patch("simple_rua.agents.agy_v1.calibrate", return_value=(0, -10**9)))
+        with patch.object(self.agent, "version", return_value="1.6.5"):
+            self.agent.prepare_adapter(True)
+        self.agent.observe_native(dict(event="init", conversation_id="session", init=dict(model=MODEL)))
+        self.agent._hook(dict(session="session", model=MODEL, phase="PreInvocation", at_ns=1))
+        folder = self.agent.home / ".gemini/antigravity-cli/conversations"
+        folder.mkdir(parents=True)
+        db = sqlite3.connect(folder / "session.db")
+        self.addCleanup(db.close)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE steps(idx, step_type, status, metadata, step_payload)")
+
+        def step(idx, a, b, calls):
+            times = b"\x0a\x04\x08\x01\x10" + bytes([a]) + b"\x42\x04\x08\x01\x10" + bytes([b])
+            body = b""
+            for key, name in calls:
+                pair = b"\x0a" + bytes([len(key)]) + key + b"\x12" + bytes([len(name)]) + name
+                body += b"\x3a" + bytes([len(pair)]) + pair
+            db.execute("INSERT INTO steps VALUES(?,15,3,?,?)", (idx, times, b"\xa2\x01" + bytes([len(body)]) + body))
+            db.commit()
+
+        db.execute("INSERT INTO steps VALUES(0,17,3,NULL,NULL)")
+        step(1, 7, 11, [(b"img", b"read_file"), (b"provider-ID", TOOL.encode())])
+        self.rpc(step=3, hook_step=3)
+        self.ev.returned[7] = 16
+        self.hook("PostToolUse", 17, step=3)
+        step(4, 19, 31, [])
+        result = dict(status="SUCCESS", conversation_id="session", response="OK", num_turns=1)
+        self.agent.observe_native(dict(event="result", result=result))
+        first, last = self.ev.requests(final=True)
+        self.assertEqual((first.start_ns, first.end_ns, last.start_ns, last.end_ns), (1, 11, 19, 31))
+        self.assertEqual(self.ev.ends[first.id].calls, ("provider-ID",))
+        self.assertEqual(self.ev.deliveries[first.id, "provider-ID"], 17)
+        self.assertEqual(self.ev.bindings[7], (first.id, "provider-ID", 15))
+        self.assertFalse(self.ev.audit()["failures"])
+        (self.ev.trace / "agent.jsonl").touch()
+        saved = list(self.agent.model_requests(self.ev.trace))
+        self.assertEqual([x.timing_source for x in saved], ["agy.subscription.steps"] * 2)
+        self.assertEqual(saved[0].points, {"planner_start": 7})
+
+    def test_login_rejects_incomplete_step(self):
+        from simple_rua.agents.agy_steps import _fields
+        for raw in (b"\x80", b"\x0a\x03x", b"\x00"):
+            with self.assertRaises(MissingEvidence):
+                list(_fields(raw))
 
     def test_unpinned_cli(self):
         with patch.object(self.agent, "version", return_value="unverified"):

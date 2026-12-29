@@ -1,4 +1,4 @@
-"""Antigravity 1.6.1 and 1.6.5 / Gemini API, embedded server, one foreground conversation.
+"""Antigravity API and subscription modes, embedded server, one foreground conversation.
 
 The CLI consumes the entire HTTP body, then runs tools serially. Neither the
 stream-json step timestamps nor their durations define request boundaries.
@@ -12,7 +12,7 @@ import re
 
 from simple_rua.recording.decisions import MissingEvidence
 from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted, all_results, serial_after_end
-from .evidence import appended
+from .evidence import appended, calibrate
 from .gemini import completion, model_slug
 
 
@@ -35,9 +35,15 @@ class GeminiAdapter:
         self.pre = self.rpc = None
         self.last_step = -1
         self.initialized = False
-        if login:
-            raise RuntimeError("AGY_USE_LOGIN lacks per-attempt start and stream evidence for Adapter v1")
+        self.login = login
         self.verified_version = self.version()
+        if login:
+            if self.verified_version != "1.6.5" or model_slug(self.model) != "gemini-4-neon-high":
+                raise RuntimeError("AGY_USE_LOGIN requires agy 1.6.5 and Gemini 4 Neon High")
+            self.skew, self.clock_offset = min(calibrate() for _ in range(8))
+            self.origin = None
+            self.planner_step = -1
+            return
         if self.verified_version not in ("1.6.1", "1.6.5"):
             raise RuntimeError("Antigravity Adapter v1 requires agy 1.6.1 or 1.6.5 with the Gemini API")
 
@@ -73,22 +79,49 @@ class GeminiAdapter:
                 return
             response_id, calls, usage = completion(self.stream, self.model)
             self.stream.clear()
-            self.native_ids = set()
-            keys = []
-            for index, (native_id, name) in enumerate(calls):
-                ev.check_tool(name, "mcp_robot_")
-                tool = name.removeprefix("mcp_robot_")
-                self._require(name == "mcp_robot_" + tool and tool in ev.tools, "Unsupported Gemini tool")
-                # Without a functionCall.id the CLI generates a UUID later. Preserve
-                # the provider's response/part identity and capture that UUID separately.
-                key = native_id if native_id is not None else f"{response_id}/{index}"
-                call = ToolCallEmitted(request_id, key, tool, at_ns, index, upper_bound=True)
-                self.pending.append((call, native_id))
-                ev.emit(call)
-                keys.append(key)
-            self.last_end = InferenceEnded(request_id, at_ns, tuple(keys))
-            ev.emit(self.last_end)
+            self._seal(request_id, at_ns, response_id, calls)
             return usage
+
+    def _seal(self, request_id, at_ns, response_id, calls):
+        ev = self.evaluation
+        self.native_ids = set()
+        keys = []
+        for index, (native_id, name) in enumerate(calls):
+            ev.check_tool(name, "mcp_robot_")
+            tool = name.removeprefix("mcp_robot_")
+            self._require(name == "mcp_robot_" + tool and tool in ev.tools, "Unsupported Gemini tool")
+            # If the API omits functionCall.id the CLI generates its own UUID later.
+            key = native_id if native_id is not None else f"{response_id}/{index}"
+            call = ToolCallEmitted(request_id, key, tool, at_ns, index, upper_bound=True)
+            self.pending.append((call, native_id))
+            ev.emit(call)
+            keys.append(key)
+        self.last_end = InferenceEnded(request_id, at_ns, tuple(keys))
+        ev.emit(self.last_end)
+
+    def _subscription_steps(self, before=None):
+        from .agy_steps import planner_steps
+        ev = self.evaluation
+        skew, offset = calibrate()
+        self._require(2 * abs(offset - self.clock_offset) <= skew + self.skew + 2,
+                      "Antigravity wall/monotonic clock mapping changed")
+        for idx, a, b, calls in planner_steps(self.home, self.session, self.planner_step):
+            if before is not None and idx >= before:
+                break
+            start, end = a + self.clock_offset, b + self.clock_offset
+            self._require(not self.pending and self.origin is not None and self.origin <= start <= end,
+                          "Missing invocation or overlapping Antigravity planner steps")
+            rid = f"{self.session}/{idx}"
+            # A failed attempt may leave only a zero-length error step. Include
+            # the first invocation's entire wait. Later retries stay in the gap.
+            first = self.origin if self.planner_step < 0 else start
+            ev.emit(InferenceStarted(rid, first))
+            self._seal(rid, end, rid, [c for c in calls if c[1] != "read_file"])
+            self.planner_step = idx
+            with (ev.trace / "agy-steps.jsonl").open("a") as log:
+                print(json.dumps(dict(id=rid, model=self.model, status="completed", start_ns=first,
+                                      end_ns=end, points={"planner_start": start},
+                                      timing_source="agy.subscription.steps")), file=log)
 
     def _conversation(self, sid):
         self._require(isinstance(sid, str) and sid and sid == (self.session or sid),
@@ -97,8 +130,19 @@ class GeminiAdapter:
 
     def _hook(self, row):
         self._conversation(row["session"])
-        self._require(row["model"] == model_slug(self.model) and row["decision"] == "allow",
-                      "Antigravity hook rejected tool or model")
+        self._require(row["model"] == model_slug(self.model), "Antigravity hook model mismatch")
+        if self.login:
+            if row["phase"] == "PreInvocation":
+                if self.origin is None:
+                    self.origin = row["at_ns"]
+                return
+            if row["name"] == "read_file":
+                self._require(row["decision"] in ("auto_approve", "allow"), "Unapproved Antigravity image")
+                self.evaluation.native("read_file", row["step"], row["phase"] == "PreToolUse", row["at_ns"])
+                return
+            if not self.pending:
+                self._subscription_steps(row["step"])
+        self._require(row["decision"] == "allow", "Antigravity hook rejected tool")
         self._require(self.pending, "Unclaimed Antigravity tool")
         call, provider_id = self.pending[0]
         native_id = row["call_id"]
@@ -156,6 +200,8 @@ class GeminiAdapter:
                 result = event["result"]
                 self._conversation(result["conversation_id"])
                 self.collect_evidence()
+                if self.login:
+                    self._subscription_steps()
                 self._require(self.initialized and not self.inference and self.last_end
                               and not self.last_end.calls and self.last_end.outcome == "completed"
                               and not self.last_end.final and result.get("response", "").strip()
@@ -168,10 +214,14 @@ class GeminiAdapter:
 
     def receipts(self, timed_out):
         ev = self.evaluation
-        if (not self.initialized or not self.last_end or not self.provider_identity
+        if (not self.initialized or not self.last_end or not (self.login or self.provider_identity)
                 or self.offset != self.probe.stat().st_size
                 or (not timed_out and (not self.last_end.final or self.pending or self.inference))):
             ev.failures.add("incomplete_telemetry")
+        if self.login:
+            return [dict(request=r.id, model=self.model, version_cli=self.verified_version, effort=None,
+                         effort_source="model", tier=None, timing_source="agy.subscription.steps")
+                    for r in ev.requests() if r.status == "completed"]
         model, level = self.provider_identity or (None, None)
         return [dict(request=r.id, model=r.model, provider_model=model, thinking_level=level,
                      version_cli=self.verified_version, effort=None, effort_source="invocation",

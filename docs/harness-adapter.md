@@ -138,7 +138,11 @@ Use the authenticated MCP return and the native Claude result envelope to prove 
 
 Claude Code may reject a nonexistent tool or malformed JSON locally. Keep the time spent generating and handling the error. Require the native error result for the same proposal ID and verify that it produced no robot RPC. The next real call retains its own emission timestamp. Never treat a lost MCP connection as a local refusal.
 
-Antigravity can insert or omit display steps. Match the actual pre-tool hook, MCP progress token and post-tool hook by conversation, step and call identity. Tool steps must increase in order. Gaps between them carry no timing information. The submission and provider receipts remain mandatory.
+Antigravity can insert or omit display steps. Match the actual pre-tool hook, MCP progress token and post-tool hook by conversation, step and call identity. Tool steps must increase in order. Gaps between them carry no timing information. The submission and model receipts remain mandatory.
+
+In Antigravity subscription mode, the CLI exposes one completed planner step per successful response. Read the conversation database in read-only mode, including the live write-ahead log. Use the native step timestamps, call IDs and ordered names. Map the timestamps to the host monotonic clock and check that mapping at each read. The first interval begins at the first pre-invocation marker. A failed internal HTTP request can leave a zero-duration error step. Its elapsed time and backoff remain in that initial interval or in the delay preceding the next step. Grouping these waits is valid only when no robot call or result can interleave with them. The reported counts in this mode measure planner responses. Individual HTTP attempts are unavailable.
+
+The restricted image reader may open several authorized PNGs concurrently. Its execution stays inside the client timeline. Robot calls are serial and each must match a native planner call, the corresponding tool hooks and an MCP identity. Missing timestamps or inconsistent order invalidate the recording. The adapter records the selected model from the CLI initialization and hooks. It never substitutes stdout arrival times for generation boundaries.
 
 An argument error returned by the robot MCP server is a completed call. The server reports the rejected input under its original RPC identity before returning the native validation error. The call occupies its position in the stream and uses no actuator, camera or script time. A corrected request gets a new identity. A missing RPC or broken connection cannot stand in for a rejection.
 
@@ -158,7 +162,7 @@ The versions below were exercised against local provider fixtures. A fixture che
 |---|---|---|
 | Codex 0.180.0 | Streaming, serial direct MCP | Native OTLP request and consumption spans, trace-safe tool markers and `callId`. An SSE or WebSocket attempt must be identifiable. A warm-up with unaccounted model usage or an inseparable retry fails. |
 | Claude Code 2.1.358 | Streaming, serial robot calls | Messages SSE at a private relay, native `claudecode/toolUseId` and timestamped tool-result envelopes. The client waits for the body end. |
-| Antigravity CLI 1.6.1 and 1.6.5 | Serial after end | Gemini API stream through HTTP body completion, pre/post tool hooks and MCP progress tokens. `AGY_USE_LOGIN=1` lacks per-attempt evidence and fails before evaluation. |
+| Antigravity CLI 1.6.1 and 1.6.5 | Serial after end | Gemini API through HTTP body completion, tool hooks and MCP progress tokens. Subscription mode requires 1.6.5 and `gemini-4-neon-high`. It uses the local planner steps and invocation hook described above. |
 | DeepSeek Harness 0.3.0-rc.3 | Serial after end | Headless Messages provider. Native attempt, tool context, MCP and result probes. |
 | Kimi Code 2.11.1 | Serial after end | Moonshot npm CLI, native attempt and decoder boundaries, MCP context and tool identities. Default effort only. |
 | Qwen Code 0.34.0 | Serial after end | DashScope Chat Completions, native stream and result probes. The agent opens the supplied image paths through `view_image`. |

@@ -31,19 +31,27 @@ if __name__ == "__main__":
     at_ns = time.monotonic_ns()
     home = Path.home()
     request = json.load(sys.stdin)
-    call = request["toolCall"]
-    v1 = sys.argv[1:2] == ["v1"]
-    decision = "deny" if v1 and not call["name"].startswith("mcp_robot_") else decide(home, request)
-    event = dict(name=call["name"], decision=decision, model=request.get("modelName"),
-                 step=request["stepIdx"], session=request["conversationId"])
+    call = request.get("toolCall") or {}
+    phase = request["hookEventName"]
+    mode = sys.argv[1] if len(sys.argv) > 1 else None
+    if phase == "PreInvocation" and mode == "login":
+        decision = None
+    elif mode == "v1" and not call["name"].startswith("mcp_robot_"):
+        decision = "deny"
+    elif phase == "PostToolUse" and mode == "login":
+        decision = "allow"
+    else:
+        decision = decide(home, request)
+    event = dict(name=call.get("name"), decision=decision, model=request.get("modelName"),
+                 step=request.get("stepIdx"), session=request["conversationId"])
     path = home.parent / "permissions.jsonl"
-    if v1:
+    if mode in ("v1", "login"):
         path = Path(sys.argv[2])
         error = request.get("error", "")
-        event.update(phase=request["hookEventName"], at_ns=at_ns, call_id=call["id"],
+        event.update(phase=phase, at_ns=at_ns, call_id=call.get("id"),
                      transport_error=str(error).endswith(": timed out"))
     elif call["name"] == "read_file":
         event["path"] = call["args"].get("Path")
     with path.open("a") as f:
-        print(json.dumps(event), file=f)
-    print(json.dumps(dict(decision=decision)))
+        f.write(json.dumps(event) + "\n")
+    print(json.dumps(dict(decision=decision) if decision else {}))
