@@ -15,7 +15,9 @@ The task workflow checks one changed task directory using the base revision of t
 1. Review the [15 checklist items](../CONTRIBUTING.md#checklist-before-submission). Check that the initial layout is stable and realistic. Check the standard initial and raw camera views, ordered goals, intermediate labels and selected model's terminal frame against the score trajectories. Identify what would be hard to specify about the final state in words. Compare key visual and collision dimensions with real objects. A task scaled outside that range needs the `simplified_` prefix and an explanation.
 2. Inspect the contributor's scene, reference, scorer and any simulator patch. Check hulls against visible geometry, contacts and friction, rigid part connectivity, gravity after release, collision shortcuts, equivalent solutions, partial credit, score reversibility and misleading wrong states. Require a reason for every physics change. Compare patched and unpatched behavior under fixed actions and with the flexible objects removed.
 3. Check out the exact PR state on an isolated GPU host. Run `gib check tasks/<id> --submission` and `gib verify tasks/<id>`. Inspect the image comparisons, videos, score components and partial case. An invalid execution is a failed check.
-4. Check the reported run against the [submission criteria](../CONTRIBUTING.md#checklist-before-submission), including the strict progress threshold. Compare the evaluated task, scorer and deadline with the submitted version. Review videos from your own verification and rerun. Authors do not need to share recordings. Keep private run records separate from the public PR.
+4. Confirm that the PR reports the unrounded progress score from one valid [Astra or Opus evaluation](../CONTRIBUTING.md#model-evaluation). Check the model and score against `submission.json`. Compare the evaluated task, scorer and deadline with the submitted version. Review videos from your own verification and rerun. Authors do not need to share recordings. Keep private run records separate from the public PR.
+
+When deciding which PRs to accept, give priority to tasks where either model scores **below 0.4**. A single valid run satisfies the model evaluation requirement at any score, including 0.4 and 1.0.
 
 ## Deployment v2 evidence
 
@@ -23,7 +25,7 @@ Use a full Git checkout. The static job validates the receipt against an ancesto
 
 Use a fresh verification and model run for v2 when migrating from v1. Rebuild task patches against the new base. Earlier episodes belong to the platform revision that produced them. Replay old decisions there when investigating historical results. A frozen replay cannot be submitted as a new model attempt.
 
-`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. Video packets are checked against the frame index. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, protection counts and private lookahead statistics. Pre-encoded frames include both compression and mux time. The report separates checkpoint capture, restoration and RTX history rebuild time, and counts discarded complete ticks. These costs can overlap.
+`gib replay` compares the public interface, actual robot schemas, goal states, privileged samples, motion and protection events, target costs, video presentation timestamps and score. `comparison.json` lists the checks. RTX sampling noise and host timings can vary across runs. `performance.json` reports session time, committed physics, rendering and encoding costs, and protection events. Historical traces may also contain counters for discarded work. Rendering and encoding can overlap.
 
 ## Freeze and evaluate a release
 
@@ -41,7 +43,9 @@ Replace the placeholder with a release file. The suite command uses the operator
 uv sync --frozen
 source .venv/bin/activate
 python -m unittest discover -s tests
-SIMPLE_RUA_CODEX_FIXTURE=1 SIMPLE_RUA_CLI_FIXTURES=1 python -m unittest discover -s tests
+SIMPLE_RUA_CODEX_FIXTURE=1 SIMPLE_RUA_CLI_FIXTURES=1 QWEN_ADAPTER_CLI="$(command -v qwen)" python -m unittest discover -s tests
 ```
 
-The optional fixtures exercise the installed Codex, Claude Code, Antigravity and OpenCode CLIs against loopback servers with isolated homes. They test MCP transport and timing without spending model quota. For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates camera projection, the first exposure after a cut, and serial versus speculative execution with rigid bodies, rope, cloth and wrist protection. Run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_deployment.py` for both stations through the real CLI and MCP transport. The temporary tasks measure gripper motion to exercise the verification harness. They are test fixtures only and are never installed as contributor templates. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.
+The optional fixtures exercise the [seven pinned CLIs](harness-adapter.md#implemented-linux-modes) against loopback servers with isolated homes. Install all seven on `PATH` for full coverage. Check the skip list for missing clients. To run just these cases, append `-p 'test_adapter_*.py'`. The fixtures test MCP transport and timing without spending model quota. A fixture run is ineligible for submission.
+
+For a GPU check, install the separate Isaac environment and run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_isaac.py`. This validates camera projection, explicit scene resets and agreement between uninterrupted and partitioned advancement through a protection event with rigid bodies, rope and cloth. Run `GIB_TEST_ISAAC=1 python -m unittest discover -s tests -p test_deployment.py` for both stations through the real CLI and MCP transport. The temporary tasks measure gripper motion to exercise the verification harness. They are test fixtures only and are never installed as contributor templates. In a fresh repository, preview both empty stations. In a task checkout, run verify for each reviewed task.

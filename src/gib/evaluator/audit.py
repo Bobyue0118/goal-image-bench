@@ -10,7 +10,9 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
+from simple_rua.recording import causal
 from simple_rua.recording.decisions import FORMAT, MissingEvidence, schedule
+from simple_rua.recording.host import lines
 from simple_rua.recording.scripts import ScriptPackage
 from simple_rua.tools import sandbox
 
@@ -40,18 +42,43 @@ PY""",
         raise RuntimeError("Reference sandbox preflight failed: " + result["output"])
 
 
-def _summary(package, rounds, budget_ns):
-    expected = [c["call"] for c in package.calls]
+def _select_trial(expected, rounds):
     if len(rounds) != ROUNDS:
         raise ValueError("Incomplete reference trials")
+    if any(type(code) is not int for _, code in expected):
+        raise ValueError("Invalid live script exit code")
     for trial in rounds:
-        if [c["call"] for c in trial] != expected or any(
+        if [(c["call"], c["exit_code"]) for c in trial] != expected:
+            raise ValueError("Script calls or exit codes differ from the live episode")
+        if any(
             type(c["duration_ns"]) is not int or c["duration_ns"] <= 0 or type(c["exit_code"]) is not int
             for c in trial
         ):
             raise ValueError("Incomplete reference trial")
     totals = [sum(c["duration_ns"] for c in trial) for trial in rounds]
-    index = sorted(range(ROUNDS), key=totals.__getitem__)[ROUNDS // 2]
+    index = totals.index(sorted(totals)[ROUNDS // 2])
+    return totals, index
+
+
+def check_script_trials(trace, report):
+    """Recheck stored trials against the tool results, even on a different host."""
+    expected = [
+        (event["id"], event["result"]["data"]["exit_code"])
+        for event in lines(trace / "session.jsonl")
+        if event["event"] == "tool.end" and "shell_start_ns" in event
+    ]
+    totals, index = _select_trial(expected, report["rounds"])
+    if (
+        report["totals_ns"] != totals
+        or report["selected_round"] != index
+        or report["calls"] != report["rounds"][index]
+    ):
+        raise ValueError("Inconsistent script trial selection")
+
+
+def _summary(package, rounds, budget_ns):
+    expected = [(c["call"], c["result"]["exit_code"]) for c in package.calls]
+    totals, index = _select_trial(expected, rounds)
     return dict(
         schema=SCHEMA,
         host=HOST,
@@ -105,23 +132,28 @@ def audit(root, budget_ns):
 
 def reconstruct(program, measured, audit, limit):
     """Reprice only executed portal scripts. Keep the original control and sensor intervals."""
-    if program["schema"] != FORMAT:
+    if program["schema"] not in (FORMAT, causal.FORMAT):
         raise ValueError("Unknown recorded decision format")
     groups = program["requests"]
     costs = {row["call"]: row["duration_ns"] for row in measured["tools"]}
-    online, starts = schedule(groups, costs, limit=limit)
+    evaluate = schedule
+    ledger = costs
+    if program["schema"] == causal.FORMAT:
+        evaluate = causal.schedule
+        ledger = measured["tools"]
+    online, starts = evaluate(groups, ledger, limit=limit)
     expected = {r["call"]: r["start_ns"] for r in measured["tools"]}
     if online != measured["online_ns"] or starts != expected or len(costs) != len(measured["tools"]):
         raise MissingEvidence("Online clock mismatch")
     scripts = {r["call"]: r["duration_ns"] for r in audit["calls"]}
-    ids = [c["id"] for g in groups for c in g["calls"] if c.get("tool") == "run" and c["id"] in starts]
+    ids = [c["id"] for g in groups for c in g["calls"] if causal.executed_script(c) and c["id"] in starts]
     if (
         ids != list(scripts)
         or len(scripts) != len(audit["calls"])
         or sum(scripts.values()) != audit["total_ns"]
     ):
         raise MissingEvidence("Script timing coverage mismatch")
-    reference, _ = schedule(groups, costs, scripts, limit=limit)
+    reference, _ = evaluate(groups, ledger, scripts, limit=limit)
     if not 0 <= reference - online <= audit["total_ns"]:
         raise ValueError("Invalid reconstructed critical path")
     return dict(

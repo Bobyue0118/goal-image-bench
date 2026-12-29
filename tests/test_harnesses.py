@@ -16,7 +16,7 @@ from unittest.mock import patch
 from PIL import Image
 from simple_rua.agents import HARNESSES, Opening
 from simple_rua.agents.evaluation import Evaluation
-from simple_rua.recording.decisions import Decisions
+from simple_rua.recording.stream import StreamDecisions
 from simple_rua.runner import collect
 from simple_rua.tools.bridge import Bridge
 
@@ -58,7 +58,7 @@ def google(i, model):
     candidate = dict(content=dict(role="model", parts=[part]), finishReason="STOP", index=0)
     yield dict(
         candidates=[candidate],
-        modelVersion=model,
+        modelVersion="gemini-4-neon",
         responseId=f"resp{i}",
         usageMetadata=dict(promptTokenCount=20, candidatesTokenCount=7, totalTokenCount=27),
     )
@@ -137,9 +137,14 @@ class Harnesses(unittest.TestCase):
 
         def log(event, **row):
             if event == "tool.begin":
-                at = source.before(row["id"], row["tool"], row["sent_ns"], 0)
-                source.after(row["id"], at)
-                sends.append(at)
+                packet = SimpleNamespace(sender=row, tool=row["tool"], args=row["arguments"])
+                source.arrive(row)
+                deadline = time.monotonic() + 5
+                while (boundary := source.plan(packet)).kind == "evidence" and time.monotonic() < deadline:
+                    time.sleep(.01)
+                key = source.begin(boundary, packet)
+                source.complete(key, boundary.at)
+                sends.append(boundary.at)
 
         spec = SimpleNamespace(metadata={"host_timing": 2}, fps=30, tools=(), goals=(), get_robot_spec=dict)
         server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Local))
@@ -152,7 +157,7 @@ class Harnesses(unittest.TestCase):
                 out, model, effort, stack=stack, test_url=None if name == "opencode" else url
             )
             ev = Evaluation(agent)
-            source = Decisions(limit_ns=900_000_000_000, evidence=ev)
+            source = StreamDecisions(limit_ns=900_000_000_000, evidence=ev)
             launch = agent.instrument(ev.prepare(opening))
         launch.env.update(
             NO_PROXY="127.0.0.1,localhost", HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1"
@@ -172,13 +177,16 @@ class Harnesses(unittest.TestCase):
                 timer.cancel()
         self.assertEqual(len(bodies), 2)
         self.assertEqual(len(sends), 1)
-        self.assertGreater(source.finish(0), sends[0])
+        end = source.plan()
+        self.assertEqual(end.kind, "finish")
+        self.assertGreater(end.at, sends[0])
+        source.save(ev.trace, end.at)
         first, second = ev.requests(final=True)
         self.assertLessEqual(first.end_ns, second.start_ns)
         if name == "claude":
             self.assertLess(sends[0], first.end_ns - first.start_ns)
         result = ev.audit()
         self.assertEqual(len(result["receipts"]), 2)
-        meta = dict(agent=name, model=model, effort=effort, fast=False)
+        meta = dict(agent=name, model=model, effort=effort, fast=False, version_cli=agent.version())
         self.assertTrue(check_invocation(meta, dict(meta, argv=launch.argv, fixture=True), result))
         return bodies[0]

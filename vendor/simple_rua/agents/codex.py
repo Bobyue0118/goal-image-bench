@@ -6,8 +6,10 @@ import sys
 from dataclasses import replace
 
 from simple_rua import PACKAGE
+from simple_rua.recording.decisions import MissingEvidence
 from simple_rua.system import host
-from .base import Harness, Launch, Opening
+from .adapter import all_results, serial_streaming
+from .base import ROBOT_TIMEOUT_S, Harness, Launch, Opening
 
 
 def codex_command(out, spec, tools, initial, model=None, effort=None):
@@ -23,7 +25,8 @@ def codex_argv(out, opening, model=None, effort=None):
     server = (
         f'mcp_servers.robot={{command={json.dumps(sys.executable)}, args={json.dumps(args)}, '
         f'cwd={json.dumps(str(out))}, env={{{env_fields}}}, '
-        'required=true, startup_timeout_sec=90, tool_timeout_sec=90, default_tools_approval_mode="approve"}'
+        f'required=true, startup_timeout_sec=90, tool_timeout_sec={ROBOT_TIMEOUT_S}, '
+        'default_tools_approval_mode="approve"}'
     )
     options = ["--model", model] if model else []
     if effort:
@@ -81,6 +84,17 @@ class Codex(Harness):
     events = staticmethod(events)
     audited = True
     fast_tier = True
+    adapter_v1 = True
+    probe_stderr = True
+    mcp_id_key = "callId"
+
+    dispatch_condition = staticmethod(serial_streaming)
+    resume_condition = staticmethod(all_results)
+
+    def collect_evidence(self):
+        if not hasattr(self, "probe"):
+            raise MissingEvidence("Codex timing collector was not installed")
+        self.probe.collect()
 
     def configure_evaluation(self, launch):
         self.evaluation.allowed = ("list_mcp_resources", "list_mcp_resource_templates")
@@ -88,6 +102,7 @@ class Codex(Harness):
 
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
+        self.probe.observe(event)
         kind = event.get("type")
         if kind not in ("item.started", "item.completed"):
             return
@@ -106,29 +121,20 @@ class Codex(Harness):
                      "image_generation") or tool:
             ev.violations.add(str(tool or typ))
 
-    def live_requests(self):
-        from .codex_timing import reconstruct
-        return reconstruct(self.evaluation.batches, live=True)
-
-    @staticmethod
-    def ready(requests, through_ns, final):
-        # A later sampling_end can rule out an earlier response. Do not wait
-        # for the outer span, which may depend on the tool being scheduled.
-        latest = requests[-1]
-        return final or (latest.status == "completed" and latest.start_ns <= through_ns
-                         and latest.points.get("sampling_end", through_ns) >= through_ns)
-
     def receipts(self, timed_out):
         ev = self.evaluation
-        stamps = [r for batch in ev.batches for r in batch["records"] if "signal" in r]
-        for r in stamps:
-            if r["signal"] in ("failed", "incomplete", "http_error"):
-                ev.failures.add(r["signal"])
-        receipts = [r for r in stamps if r["signal"] == "completed" and "tier" in r]
         requests = ev.requests()
+        self.probe.verify(timed_out)
+        # Exporters can deliver logs out of order. Match each receipt to its source interval.
+        completed = [r for r in requests if r.status == "completed"]
+        receipts = sorted(self.probe.receipts, key=lambda r: r["at"])
+        for request, receipt in zip(completed, receipts):
+            if not request.start_ns <= receipt["at"] + self.probe.offset <= request.end_ns:
+                ev.failures.add("codex_receipt_outside_attempt")
+            receipt["request"] = request.id
         if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")
-        if len(receipts) != sum(r.status == "completed" for r in requests):
+        if len(receipts) != len(completed):
             ev.failures.add("missing_service_tier_receipt" if ev.fast else "missing_model_receipt")
         if ev.fast:
             for r in receipts:
@@ -150,7 +156,15 @@ class Codex(Harness):
         evidence = getattr(self, "evaluation", None)
         if evidence:
             # Export promptly even while an early tool is blocking the CLI.
-            launch.env.update(OTEL_BSP_SCHEDULE_DELAY="5", OTEL_BLRP_SCHEDULE_DELAY="5")
+            launch.env.update(OTEL_BSP_SCHEDULE_DELAY="50", OTEL_BLRP_SCHEDULE_DELAY="50")
+            from .codex_probe import CodexProbe, select_v1
+            self.probe = CodexProbe(evidence, self.version())
+            # Stream safe IDs before tool execution. OTLP alone can hold the
+            # enclosing span until the very result the evaluator must release.
+            launch.env["RUST_LOG"] = "error,codex_otel.trace_safe=info"
+            launch = replace(launch, argv=[*launch.argv[:2], "--color", "never",
+                             "-c", 'responses.process_mode="streaming"', *launch.argv[2:]])
+            select = select_v1
         url = self.stack.enter_context(collector(self.out / "trace/codex-timing.jsonl", select,
                                                 receive=evidence.receive if evidence else None))
         options = ["-c", "otel.log_user_prompt=false"]

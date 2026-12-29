@@ -8,7 +8,7 @@ from pathlib import Path
 from gib.agents import PROFILES, check_invocation
 from gib.protocol import DEPLOYMENT as PROTOCOL
 from gib.protocol import EVALUATION, EVIDENCE, POLICY, SUBMISSION
-from gib.validation.scoring import check_reference, difficulty, value
+from gib.validation.scoring import check_reference, value
 
 ADMISSION = {
     PROFILES["astra-high"]: "Astra-6.3 High x Codex",
@@ -82,7 +82,9 @@ def check_verify(report, entry):
 
 
 def validate_live(run, entry):
-    from gib.evaluator.audit import reconstruct
+    from simple_rua.recording import causal
+
+    from gib.evaluator.audit import check_script_trials, reconstruct
 
     meta = read(run / "entry.json")
     require_match(meta, dict(entry, role="live"))
@@ -98,15 +100,37 @@ def validate_live(run, entry):
     ):
         raise ValueError("Missing or inconsistent script audit")
     program = read(run / "trace/decisions.json")
+    costs = read(run / "trace/target_costs.json")
+    limit = entry["time_limit_s"] * 10**9
     recorded = [r["request"] for r in permission["receipts"] if "request" in r]
-    if recorded and recorded[: len(program["requests"])] != [g["request"] for g in program["requests"]]:
+    attempts = [g["request"] for g in program["requests"]]
+    if program["schema"] == causal.FORMAT:
+        from simple_rua.agents.evidence import AdapterEvidence
+        from simple_rua.recording.stream import certify
+
+        path = run / "trace/adapter-events.jsonl"
+        if permission.get("adapter") != dict(version=1, events_sha256=digest(path)):
+            raise ValueError("Missing or altered adapter evidence")
+        events = AdapterEvidence()
+        events.read_probe(path, journal=True)
+        events.refresh(final=True)
+        timed_out = costs["online_ns"] == limit
+        certify(events, program["requests"], timed_out=timed_out)
+        completed = [g["request"] for g in program["requests"] if g["outcome"] == "completed"]
+        expected = [attempts, completed]
+        if timed_out:
+            # A single journal read can reveal multiple sealed responses across
+            # the cutoff. Only the certified prefix contributes to the score.
+            sealed = [s.request_id for s in events.ordered() if s.request_id in events.ends]
+            expected.extend([sealed, [rid for rid in sealed if events.ends[rid].outcome == "completed"]])
+        if len(recorded) != len(permission["receipts"]) or recorded not in expected:
+            raise ValueError("Model receipts disagree with the adapter trace")
+        check_script_trials(run / "trace", audit)
+    elif "adapter" in permission or any("delay_ns" in g for g in program["requests"]):
+        raise ValueError("Adapter evidence requires the streaming decision format")
+    elif recorded and recorded[: len(attempts)] != attempts:
         raise ValueError("Model receipts disagree with the decision trace")
-    timing = reconstruct(
-        program,
-        read(run / "trace/target_costs.json"),
-        audit,
-        entry["time_limit_s"] * 10**9,
-    )
+    timing = reconstruct(program, costs, audit, limit)
     if timing != read(run / "timing.json"):
         raise ValueError("Episode timing mismatch")
     score = read(run / "score.json")
@@ -124,7 +148,7 @@ def validate_live(run, entry):
         timing=timing,
         script_budget_ns=budget,
         progress=value(score),
-        eligible=valid and label is not None and difficulty(score),
+        eligible=valid and label is not None,
     )
 
 

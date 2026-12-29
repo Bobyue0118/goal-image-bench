@@ -5,10 +5,11 @@ import shlex
 import sys
 
 from simple_rua.system import host
-from .base import Harness, Launch, ModelRequest, Opening
+from .agy_v1 import GeminiAdapter
+from .base import ROBOT_TIMEOUT_S, Harness, Launch, ModelRequest, Opening
 
 
-class Antigravity(Harness):
+class Antigravity(GeminiAdapter, Harness):
     name = "agy"
     session_env = ("AGY_USE_LOGIN", "SSH_TTY", "GEMINI_API_KEY")
 
@@ -21,25 +22,15 @@ class Antigravity(Harness):
 
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
-        if event.get("step_update", {}).get("step_type") == "agent_response":
-            ev.changed()
+        self.observe_native(event)
         step = event.get("step_update", {})
         if step.get("step_type") == "tool":
             tool = step.get("tool_name")
             if tool == "read_file":
-                if step["state"] in ("ACTIVE", "DONE"):
+                if not self.login and step["state"] in ("ACTIVE", "DONE"):
                     ev.native(tool, step["step_index"], step["state"] == "ACTIVE", stamp)
-            else:
+            elif not self.login or step["state"] == "DONE":
                 ev.check_tool(tool, "mcp_robot_")
-
-    def receipts(self, timed_out):
-        permissions = self.evaluation.trace / "permissions.jsonl"
-        if permissions.exists():
-            for line in permissions.read_text().splitlines():
-                rule = json.loads(line)
-                if rule["decision"] == "deny":
-                    self.evaluation.violations.add(rule["name"])
-        return super().receipts(timed_out)
 
     @classmethod
     def model_requests(cls, trace):
@@ -47,6 +38,10 @@ class Antigravity(Harness):
             from .transport import requests
             yield from requests(trace, cls.name)
             return
+        steps = trace / "agy-steps.jsonl"
+        login = steps.is_file()
+        if (trace / "adapter.json").exists() and not login:
+            raise ValueError("Antigravity Adapter v1 lacks provider receipts")
         # Account mode exposes completed, timed steps through the CLI itself.
         seen = {}
         model = None
@@ -66,6 +61,8 @@ class Antigravity(Harness):
                         raise ValueError(f"Conflicting Antigravity step usage: {key}")
                     continue
                 seen[key] = usage
+                if login:
+                    continue
                 complete = {"input_tokens", "output_tokens"} <= usage.keys()
                 interval = {}
                 if "duration_seconds" in step:
@@ -74,6 +71,11 @@ class Antigravity(Harness):
                                     timing_source="agy.agent_response")
                 yield ModelRequest(key, **interval, points={"receipt": row["mono_ns"]}, usage=usage,
                                    model=model, status="completed" if complete else "partial")
+        if login:
+            with steps.open() as stream:
+                for line in stream:
+                    data = json.loads(line)
+                    yield ModelRequest(**data, usage=seen.get(data["id"], {}))
 
     @classmethod
     def native_usage(cls, trace):
@@ -90,11 +92,15 @@ class Antigravity(Harness):
         robot, tools = self.robot(opening), opening.tools
         prompt = opening.prompt()
         login = not test_url and os.getenv("AGY_USE_LOGIN") == "1"
+        v1 = hasattr(self, "evaluation")
+        if v1:
+            self.prepare_adapter(login)
         if login and not host.AGY_LOGIN:
             raise RuntimeError("Use the Gemini API provider. This host does not support AGY_USE_LOGIN.")
         path = self.home / ".gemini/config/mcp_config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        robot.update(enabledTools=sorted(tools), tools={k: {"eager":True} for k in tools})
+        robot.update(enabledTools=sorted(tools), tools={k: {"eager":True} for k in tools},
+                     timeoutSeconds=ROBOT_TIMEOUT_S)
         path.write_text(json.dumps({"mcpServers":{"robot":robot}}))
         profile = path.parent / "agents/robot.md"
         profile.parent.mkdir(exist_ok=True)
@@ -105,17 +111,25 @@ class Antigravity(Harness):
                                                    "read_url","execute_url","download_url")])
         settings = self.home / ".gemini/antigravity-cli/settings.json"
         settings.parent.mkdir(exist_ok=True)
+        if login or v1:
+            gate = shlex.quote(str(Path(__file__).with_name("agy_permissions.py")))
+            mode = f" {'login' if login else 'v1'} {shlex.quote(str(self.probe))}" if v1 else ""
+            cmd = f"""{shlex.quote(sys.executable)} -ISB {gate}{mode} || echo '{{"decision":"deny"}}'"""
+            hook = dict(matcher=".*", hooks=[dict(type="command", command=cmd, timeout=5)])
+            hooks = dict(PreToolUse=[hook])
+            if v1:
+                hooks["PostToolUse"] = [hook]
+                if login:
+                    hooks["PreInvocation"] = hook["hooks"]
+            (path.parent / "hooks.json").write_text(json.dumps(dict(robot=hooks)))
         if login:
             permissions["deny"].remove("read_file(*)")
             settings.write_text(json.dumps(dict(permissions=permissions), indent=2))
-            gate = shlex.quote(str(Path(__file__).with_name("agy_permissions.py")))
-            cmd = f"""{shlex.quote(sys.executable)} -ISB {gate} || echo '{{"decision":"deny"}}'"""
-            hook = dict(matcher=".*", hooks=[dict(type="command", command=cmd, timeout=5)])
-            (path.parent / "hooks.json").write_text(json.dumps(dict(robot=dict(PreToolUse=[hook]))))
             paths = [str((self.out / "work" / p).resolve(strict=True)) for p in opening.images]
-            prompt += ("\nUse read_file directly for the opening images in the order above: "
+            prompt += ("\nRobot tool names have the mcp_robot_ prefix, for example mcp_robot_run. "
+                       "Use read_file directly for the opening images in the order above: "
                        + ", ".join(paths) + ". For later robot images use read_file on the returned media PNG path. "
-                       "Only these files can be read.")
+                       "You may also read PNGs in work and ../obs.")
             if tools:
                 # The CLI selects its file-based login on SSH. Never copy credentials into a run.
                 env["SSH_TTY"] = os.environ["SSH_TTY"]

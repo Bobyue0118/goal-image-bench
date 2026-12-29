@@ -4,6 +4,8 @@ import os
 from uuid import uuid4
 
 from simple_rua.system import host
+from .adapter import all_results, serial_streaming
+from .claude_relay import ClaudeError, Transcript, messages
 from .base import Harness, Launch, Opening, stream_json_events, stream_json_submitted
 
 
@@ -15,6 +17,11 @@ class Claude(Harness):
     submitted = staticmethod(stream_json_submitted)
 
     audited = True
+    adapter_v1 = True
+    mcp_id_key = "claudecode/toolUseId"
+
+    dispatch_condition = staticmethod(serial_streaming)
+    resume_condition = staticmethod(all_results)
 
     @classmethod
     def check_launch(cls, argv, model, effort):
@@ -22,40 +29,25 @@ class Claude(Harness):
         if argv[argv.index("--effort") + 1] != effort:
             raise ValueError("Incorrect Claude effort")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.timing_events = []
-
-    def live_requests(self):
-        from .claude_timing import join
-        return join(self.parse(self.timing_events), self.evaluation.batches)
-
     def observe_evaluation(self, event, stamp):
-        ev = self.evaluation
-        kind = event.get("type")
-        if kind == "assistant":
-            # Exclude text, tool input and images from the online clock's working set.
-            msg = event["message"]
-            native = dict(event, message={k: msg[k] for k in ("id","model","usage") if k in msg})
-        elif (event.get("status") == "requesting" or kind == "stream_event"
-              and event["event"]["type"] in ("message_start", "message_delta", "message_stop")):
-            native = event
-        else:
-            return
-        with ev.condition:
-            self.timing_events.append(dict(mono_ns=stamp, event=native))
-            ev.changed()
-        if kind == "assistant":
-            for block in event["message"]["content"]:
-                if block["type"] in ("tool_use", "server_tool_use"):
-                    ev.check_tool(block.get("name"), "mcp__robot__")
+        try:
+            self.transcript.observe(event, stamp)
+        except (KeyError, TypeError, ValueError) as exc:
+            self.evaluation.fail(str(exc) if isinstance(exc, ClaudeError) else
+                                 f"Claude native evidence mismatch ({type(exc).__name__})")
+
+    def observe_rpc(self, meta, rpc_id, at_ns):
+        if meta[self.mcp_id_key] in self.transcript.local:
+            self.evaluation.fail("Locally rejected Claude tool reached MCP")
 
     def instrument(self, launch):
+        if hasattr(self, "evaluation"):
+            self.transcript = Transcript(self)
+            launch.env["ANTHROPIC_BASE_URL"] = self.stack.enter_context(messages(self, launch))
+            return launch
         from simple_rua.recording.otlp import collector
         from .claude_timing import select
-        evidence = getattr(self, "evaluation", None)
-        url = self.stack.enter_context(collector(self.out / "trace/claude-timing.jsonl", select,
-                                               receive=evidence.receive if evidence else None))
+        url = self.stack.enter_context(collector(self.out / "trace/claude-timing.jsonl", select))
         launch.env.update(CLAUDE_CODE_ENABLE_TELEMETRY="1", CLAUDE_CODE_ENHANCED_TELEMETRY_BETA="1",
                           OTEL_METRICS_EXPORTER="none", OTEL_TRACES_EXPORTER="otlp", OTEL_LOGS_EXPORTER="otlp",
                           OTEL_EXPORTER_OTLP_PROTOCOL="http/json",
@@ -77,6 +69,9 @@ class Claude(Harness):
 
     @classmethod
     def model_requests(cls, trace):
+        if (trace / "claude-provider.jsonl").is_file():
+            from .transport import requests
+            return requests(trace, cls.name)
         from .claude_timing import requests
         return requests(trace, cls.messages(trace))
 

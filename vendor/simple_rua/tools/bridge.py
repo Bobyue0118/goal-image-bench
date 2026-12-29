@@ -1,4 +1,5 @@
 """Trusted, per-episode control socket. The MCP process never imports an environment."""
+import asyncio
 import io
 import itertools
 import json
@@ -7,8 +8,7 @@ import secrets
 import socketserver
 import threading
 import time
-from contextlib import contextmanager
-from functools import partial
+from contextlib import ExitStack, contextmanager
 
 from simple_rua.environment import MotionResult, bridge_call
 from .catalog import batch
@@ -17,17 +17,37 @@ from simple_rua.system import host
 from . import sandbox
 
 
-def request(root, tool, *, _rpc=None, **args):
-    sender = dict(rpc_id=str(_rpc), client_pid=os.getpid(), sent_ns=time.monotonic_ns())
-    with host.control_client(root, timeout=95) as (s, token):
-        if token is not None:
-            sender["token"] = token
-        s.sendall(json.dumps([tool, args, sender], allow_nan=False).encode() + b"\n")
-        with s.makefile("rb") as stream:
-            reply = json.loads(stream.readline())
-            if reply.pop("_receipt", False):
-                s.sendall(f"{time.monotonic_ns()}\n".encode())
-    if "error" in reply:
+async def stream_request(root, tool, args, rpc_id, meta, send_lock, *, invalid_arguments=False):
+    """Keep the stdio reader live while the simulation owns a pending reply."""
+    sender = dict(rpc_id=rpc_id, client_pid=os.getpid(), sent_ns=time.monotonic_ns())
+    if meta is not None:
+        sender["mcp_meta"] = meta
+    if invalid_arguments:
+        sender["invalid_arguments"] = True
+    loop = asyncio.get_running_loop()
+    with ExitStack() as stack:
+        # A full listen queue must not block the event loop that acknowledges
+        # earlier calls. Serialize only the send side to preserve MCP order.
+        async with send_lock:
+            client = host.control_client(root, timeout=None)
+            s, token = await asyncio.to_thread(stack.enter_context, client)
+            if token is not None:
+                sender["token"] = token
+            s.setblocking(False)
+            await loop.sock_sendall(s, json.dumps([tool, args, sender], allow_nan=False).encode() + b"\n")
+        buf = bytearray()
+        while not buf.endswith(b"\n"):
+            chunk = await loop.sock_recv(s, 65536)
+            if not chunk:
+                raise ConnectionError("Robot bridge closed before returning a result")
+            buf.extend(chunk)
+        reply = json.loads(buf)
+        if reply.pop("_receipt", False):
+            await loop.sock_sendall(s, f"{time.monotonic_ns()}\n".encode())
+    if invalid_arguments:
+        if "error" not in reply:
+            raise RuntimeError("The robot bridge accepted invalid MCP arguments")
+    elif "error" in reply:
         raise ValueError(reply["error"])
     return reply
 
@@ -71,7 +91,7 @@ class Bridge:
             self.checked = sample
             self.changed.notify_all()
 
-    def observe(self, key, end_tick=0, step=None, *, initial=None):
+    def observe(self, key, end_tick=0, step=None, *, initial=None, confirmed=None):
         from PIL import Image
         requested_ns = time.monotonic_ns()
 
@@ -82,7 +102,9 @@ class Bridge:
         if initial is not None:
             sample, checked, name = initial, initial, "start.png"
         else:
-            if self.driver:
+            if confirmed is not None:
+                sample = checked = confirmed
+            elif self.driver:
                 sample = checked = self.driver.observe(key, end_tick)
             else:
                 with self.changed:
@@ -92,7 +114,7 @@ class Bridge:
                         raise RuntimeError("Episode ended")
                     sample, checked = self.latest, self.checked
             name = f"step-{step:03}.png" if step else f"look-{key}.png"
-        if self.driver and initial is None:
+        if self.driver and initial is None and confirmed is None:
             self.driver.image(key, sample)
         copied_ns = time.monotonic_ns()
         path = self.root / "obs" / name
@@ -233,8 +255,6 @@ class Bridge:
                     if receipt:
                         received_ns = int(self.rfile.readline(32))
                         bridge.log("tool.received", **sender, received_ns=received_ns)
-                    if bridge.driver:
-                        bridge.driver.released()
                 except (BrokenPipeError, ConnectionResetError):
                     bridge.log("tool.disconnected", tool=tool)
 
@@ -245,7 +265,12 @@ class Bridge:
                     raise
                 server.handle_error = propagate
                 server.timeout = .03
-                yield server
+                if getattr(getattr(self.driver, "source", None), "streaming", False) is True:
+                    from .channel import Channel
+                    with Channel(server, token, self.driver.source) as channel:
+                        yield channel
+                else:
+                    yield server
                 return
             thread = threading.Thread(target=server.serve_forever, args=(.03,), daemon=True)
             thread.start()

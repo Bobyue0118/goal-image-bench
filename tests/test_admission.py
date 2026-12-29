@@ -1,5 +1,6 @@
 """Synthetic records exercise the eligibility boundary without using any online model."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from PIL import Image
-from simple_rua.recording.decisions import FORMAT
+from simple_rua.recording.decisions import FORMAT, MissingEvidence
 
 from gib.agents import ASTRA, OPUS, Session
 from gib.registry import MAX_TASK_BYTES, REVIEW_FRAME, create, load, select, write_json
@@ -98,6 +99,23 @@ class Admission(unittest.TestCase):
         flags = [agent, "--model", HARNESSES[agent].evaluation_model(model)]
         if effort:
             flags.extend(["--effort", effort])
+        if agent == "opencode":
+            flags = [
+                "opencode",
+                "--standalone",
+                "run",
+                *flags[1:],
+                "--agent",
+                "robot",
+                "--title",
+                "SimpleRUA",
+                "--format",
+                "json",
+                "--file",
+                "../obs/start.png",
+                "--",
+                "Check the scene",
+            ]
         write_json(self.run / "trace/invocation.json", dict(launch, argv=flags))
         write_json(
             self.run / "trace/permissions.json",
@@ -147,6 +165,84 @@ class Admission(unittest.TestCase):
                 script_count=1,
             ),
         )
+
+    def test_streaming_receipts_bind_attempts_and_source_log(self):
+        from simple_rua.recording import causal
+
+        from gib.registry import evidence
+
+        trace = self.run / "trace"
+        program = read(trace / "decisions.json")
+        program["schema"] = causal.FORMAT
+        group = program["requests"][0]
+        group.update(outcome="completed", delay_ns=0, final=False, resume={"result": 1})
+        group["calls"][0].update(
+            rpc_id=3, call_id="a", arguments={}, delay_ns=0, dispatch="now", upper_bound=False
+        )
+        write_json(trace / "decisions.json", program)
+        events = trace / "adapter-events.jsonl"
+        at = 500 + 100 * 10**9 - 1
+        facts = [
+            dict(kind="start", request_id="one", at_ns=500),
+            dict(kind="call", request_id="one", at_ns=at, index=0, call_id="a", tool="run"),
+            dict(kind="end", request_id="one", at_ns=at + 1, calls=["a"]),
+            dict(kind="bind", request_id="one", call_id="a", rpc_id=3, sent_ns=at),
+            dict(kind="ingress", rpc_id=3, at_ns=at),
+            dict(kind="returned", rpc_id=3, at_ns=at + 20),
+            dict(kind="delivered", request_id="one", call_id="a", at_ns=at + 50),
+        ]
+        events.write_text("".join(json.dumps(dict(f, recorded_ns=at + 100)) + "\n" for f in facts))
+        permissions = read(trace / "permissions.json")
+        permissions["adapter"] = dict(version=1, events_sha256=evidence.digest(events))
+        write_json(trace / "permissions.json", permissions)
+        live = dict(event="tool.end", id=1, shell_start_ns=at, result=dict(data=dict(exit_code=0)))
+        (trace / "session.jsonl").write_text(json.dumps(live) + "\n")
+        audit_file = self.run / "script_audit.json"
+        audit = read(audit_file)
+        trials = [[dict(call=1, exit_code=0, duration_ns=t)] for t in audit["totals_ns"]]
+        audit.update(rounds=trials, selected_round=2, calls=trials[2])
+        write_json(audit_file, audit)
+        self.assertTrue(validate_live(self.run, self.entry)["eligible"])
+        # A late batch can include a reply beyond the deadline. Require its
+        # complete source identity and leave the frozen timing unchanged.
+        with events.open("a") as stream:
+            for kind, stamp in (("start", at + 60), ("end", at + 70)):
+                row = dict(kind=kind, request_id="later", at_ns=stamp, recorded_ns=at + 110)
+                if kind == "end":
+                    row.update(calls=[], final=True)
+                print(json.dumps(row), file=stream)
+        permissions["adapter"]["events_sha256"] = evidence.digest(events)
+        permissions["receipts"].append(dict(permissions["receipts"][0], request="later"))
+        write_json(trace / "permissions.json", permissions)
+        self.assertEqual(validate_live(self.run, self.entry)["timing"], read(self.run / "timing.json"))
+        permissions["receipts"][-1]["request"] = "unrelated"
+        write_json(trace / "permissions.json", permissions)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            validate_live(self.run, self.entry)
+        permissions["receipts"].pop()
+        write_json(trace / "permissions.json", permissions)
+        trials[0][0]["exit_code"] = 1
+        write_json(audit_file, audit)
+        with self.assertRaisesRegex(ValueError, "exit codes"):
+            validate_live(self.run, self.entry)
+        trials[0][0]["exit_code"] = 0
+        write_json(audit_file, audit)
+        write_json(trace / "decisions.json", dict(program, schema=FORMAT))
+        with self.assertRaisesRegex(ValueError, "streaming decision format"):
+            validate_live(self.run, self.entry)
+        group["calls"][0]["delay_ns"] = 1
+        write_json(trace / "decisions.json", program)
+        with self.assertRaisesRegex(MissingEvidence, "dispatch delay"):
+            validate_live(self.run, self.entry)
+        group["calls"][0]["delay_ns"] = 0
+        write_json(trace / "decisions.json", program)
+        permissions["receipts"][0].pop("request")
+        write_json(trace / "permissions.json", permissions)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            validate_live(self.run, self.entry)
+        events.write_bytes(b"altered")
+        with self.assertRaisesRegex(ValueError, "altered"):
+            validate_live(self.run, self.entry)
 
     def test_exact_limits_and_release(self):
         result = self.packet()
@@ -563,9 +659,7 @@ class Admission(unittest.TestCase):
         ):
             out = self.run.parent / f"{cmd}-{warning.name}"
             out.mkdir()
-            args = SimpleNamespace(
-                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
-            )
+            args = SimpleNamespace(cmd=cmd, git_commit=self.sha, verification=self.run, session=session)
             with (
                 self.subTest(cmd=cmd, warning=warning),
                 chdir(out),  # Keep MuJoCo's native warning log inside the test directory.
@@ -596,7 +690,8 @@ class Admission(unittest.TestCase):
         launch = self.run / "entry.json"
         write_json(launch, dict(read(launch), **entry, git_commit=self.sha))
         write_json(self.run / "goals.json", {"final": {}})
-        (self.run / "frames.jsonl").write_text('{"tick":0,"progress":0.39}\n')
+        (self.run / "frames.jsonl").write_text('{"tick":0,"progress":1.0}\n')
+        write_json(self.run / "score.json", dict(progress=1.0))
 
         # Only the GPU and model are replaced. Exercise real scoring and receipt creation.
         live = SimpleNamespace(cmd="eval", git_commit=self.sha, verification=self.run)
@@ -657,14 +752,22 @@ class Admission(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Incompatible evidence"):
                 check_packet(self.task)
 
-    def test_ineligible(self):
-        for progress in [0.4, 0.4000001, 0.999]:
-            write_json(self.run / "score.json", dict(progress=progress))
-            with self.assertRaises(ValueError):
-                self.packet()
+    def test_any_valid_progress_can_be_submitted(self):
+        for progress in (0, 0.3999999, 0.4, 0.4000001, 1.0):
+            with self.subTest(progress=progress):
+                write_json(self.run / "score.json", dict(progress=progress))
+                result = self.packet()["evaluation"]
+                self.assertTrue(result["eligible"])
+                self.assertEqual(result["progress"], progress)
+
+    def test_over_budget_run_is_ineligible(self):
         write_json(self.run / "score.json", dict(progress=0))
         self.budget(2 * 10**9 + 1)
-        self.assertFalse(validate_live(self.run, self.entry)["valid"])
+        result = validate_live(self.run, self.entry)
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["eligible"])
+        with self.assertRaises(ValueError):
+            self.packet()
 
     def test_custom_provider(self):
         p = self.run / "trace/invocation.json"
@@ -690,7 +793,12 @@ class Admission(unittest.TestCase):
         self.launch("claude", OPUS, "high")
         folder = self.task.path
         evaluated = self.sha
+        write_json(self.run / "score.json", dict(progress=0.8))
         old = evaluation(self.run, self.entry)
+        self.assertTrue(old["eligible"])
+        # Simulate an intact receipt from before the submission policy changed.
+        old["eligible"] = False
+        old["run_key"] = run_key(old)
         write_json(self.run / "evaluation.json", old)
         self.assertEqual(old["label"], "Opus-5.6 High x Claude Code")
         (folder / "wood.bin").write_bytes(b"updated asset")
@@ -759,7 +867,9 @@ class Admission(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "key"):
                 check_evaluation(self.task, dict(receipt, **change))
         for change in [
-            dict(progress=0.4),
+            dict(progress=1.01),
+            dict(progress=True),
+            dict(eligible=0),
             dict(agent="opencode"),
             dict(effort="medium"),
             dict(task_sha256="e" * 64),

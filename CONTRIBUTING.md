@@ -1,14 +1,31 @@
-# Submit one task
+# Welcome to Goal Image Bench!
 
-Use your own RTX GPU and model quota. Submit one task per pull request. Keep all changes in one folder under `tasks/`. Choose the task ID and [check the asset scale](#asset-scale-and-task-names) before running a model.
+What could you show a robot in a photo that would be hard to describe in words? Maybe it’s how you weave a cord through a row of hooks, or how the pieces of a wooden puzzle fit together.
+
+Every task you contribute gives the community a new way to see what robot agents can do and where they still need help.
+
+## Join us as a co-author!
+
+Have a task in mind? We’d love to build Goal Image Bench with you!
+
+Submit one or more tasks via pull requests to the `task` branch before **January 18, 2027 at 23:59 AoE** (Anywhere on Earth).
+
+**If we accept at least one of those tasks, you’ll be listed as a co-author on the Goal Image Bench paper.**
+
+## Submit one task
+
+For your first task, pick a goal you’d enjoy seeing a robot try. Start with an empty robot station, [preview your scene](README.md#get-started) and [test your solution](#verify-the-reference). When you’re ready, [run one model](#model-evaluation) and share its score in your PR. We welcome submissions across the full score range.
+
+Please open one PR per task and keep its files together in one folder under `tasks/`. Here’s how to get started.
 
 1. [Fork the repository](https://github.com/GoalImageBench/goal-image-bench/fork) and select **Copy the `main` branch only**. This gives you the framework and empty stations.
-2. [Clone your fork](README.md#get-started) and start a new branch from `main` for each task. Before running `gib new`, check [accepted tasks](https://github.com/GoalImageBench/goal-image-bench/tree/task/tasks) and [open pull requests](https://github.com/GoalImageBench/goal-image-bench/pulls) for the same ID. Your local `tasks/` starts empty.
-3. Push the branch to your fork. Set the PR base to **`GoalImageBench/goal-image-bench:task`**. CI checks your ID against that branch. You can submit without fetching the task collection.
+2. [Clone your fork](README.md#get-started) and start a new branch from `main` for each task. Your local `tasks/` starts empty. Before running `gib new`, check [accepted tasks](https://github.com/GoalImageBench/goal-image-bench/tree/task/tasks) and [open pull requests](https://github.com/GoalImageBench/goal-image-bench/pulls) for the same ID.
+3. Follow the [author guide](docs/authoring.md) to build your task. The [checklist below](#checklist-before-submission) shows what we’ll look for in review.
+4. When you’re ready to [submit](#submit-a-pull-request), push the branch to your fork and set the PR base to **`GoalImageBench/goal-image-bench:task`**. CI checks your ID against that branch. You can submit without fetching the task collection.
 
 ## Checklist before submission
 
-Complete all 15 items in the [PR template](.github/pull_request_template.md). Give a short, task-specific reason or measurement for each check. The [PR description](#pr-description) includes the images and scores that support these checks.
+As you build your task, save a few notes about what you tried and what you saw. They’ll come in handy when you fill out the [PR template](.github/pull_request_template.md). Please complete all 15 items with a short reason or measurement for each. You can point to the images and scores in your [PR description](#pr-description).
 
 ### Task design
 
@@ -28,7 +45,7 @@ Complete all 15 items in the [PR template](.github/pull_request_template.md). Gi
 
 - [ ] **Reference solution** — My solution scored **1.0 in two independent runs** within the deadline using only public robot actions.
 - [ ] **Scoring quality** — My scorer awards meaningful partial credit, handles equivalent solutions and rejects a plausible incorrect outcome I tested.
-- [ ] **Model difficulty** — I completed one validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code**. Its unrounded progress was **below 0.4**. [Check current model support](#model-evaluation).
+- [ ] **Model evaluation** — I completed one validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** and reported its unrounded progress score in this PR.
 
 ### Submission
 
@@ -71,7 +88,7 @@ Run `gib check tasks/my_task` locally. This check includes uncommitted files and
 | `reference.py` | Solve the task through the public robot motion interface |
 | `README.md` | Explain intent, what the images specify, stage credit, equivalences, failure cases, known limitations and asset permissions |
 | `submission.json` | Current verification summary and receipt for the selected run |
-| `assets/rollout-final.png` | Full final video frame of the selected qualifying model run, for review only |
+| `assets/rollout-final.png` | Full final video frame of the selected model run, for review only |
 | `assets/` | Local task resources when needed |
 | `sim/changes.patch`, `sim/reason.md` | Only when the default Newton behavior needs a task-specific change |
 
@@ -89,7 +106,7 @@ Leave the actions to the robot. Omit step-by-step instructions, staged demonstra
 
 ## Renderer setup
 
-Follow the installation steps in the README from the checkout root. Newton uses Python 3.12. The headless renderer requires Python 3.11 with Isaac Sim 5.0.0.0, its extension cache and Warp 1.8.1. Keep those packages separate from Newton's Warp install. If you already have that environment, set `GIB_ISAAC_PYTHON` to its absolute Python executable path and skip creating `.venv-isaac`. The default GPU is device 0. Use `GIB_ISAAC_GPU` to select a different Kit device.
+You’ll need access to an NVIDIA RTX GPU for rendering. Follow the [installation steps](README.md#get-started) from the checkout root. Newton uses Python 3.12. The headless renderer requires Python 3.11 with Isaac Sim 5.0.0.0, its extension cache and Warp 1.8.1. Keep those packages separate from Newton's Warp install. If you already have that environment, set `GIB_ISAAC_PYTHON` to its absolute Python executable path and skip creating `.venv-isaac`. The default GPU is device 0. Use `GIB_ISAAC_GPU` to select a different Kit device.
 
 Review the NVIDIA Omniverse license before running the renderer. If you accept its terms, set `OMNI_KIT_ACCEPT_EULA=YES` in your shell for headless execution. Run `gib doctor` to check package versions and `gib preview` to test rendering on your GPU. A failed capture leaves Isaac and Kit logs in the output directory under `renderer/`.
 
@@ -109,18 +126,19 @@ gib check tasks/my_task
 gib verify tasks/my_task
 ```
 
-Use `--save --replace` to explicitly replace existing PNGs. Without `--save`, preview writes only to the output directory. Look at the rebuilt images, the reference videos and the privileged records. Check at least one visually plausible incorrect result. Explain how the score treats it. A 0/1 scorer is ineligible. Verification needs a reachable partial score and two full scores. Submit a real robot solution even if you used direct object manipulation during development.
+Use `--save --replace` to replace existing PNGs. Without `--save`, preview writes only to the output directory. Look at the rebuilt images, the reference videos and the privileged records. Try at least one result that looks close but misses the goal, and explain how your scorer handles it.
+
+Verification needs a reachable partial score and two full scores. For a puzzle, for example, the robot might earn partial credit for fitting one piece correctly. Even if you moved objects directly while developing the scene, please use only public robot actions in the reference solution you submit.
 
 ## Model evaluation
 
-`gib eval` and `gib suite` support four agent CLIs. Install your chosen CLI on `PATH`. Use your own GPU and model quota. Run `bash scripts/setup-agent.sh` once per installation.
+**One valid run is enough.** Choose either **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** and report the unrounded progress score in your PR. Any score from 0 to 1 is welcome, even if the model solves the whole task.
 
-| CLI | Example selection | Setup |
-|---|---|---|
-| Codex | `--profile astra-high` | Sign in to Codex with access to `gpt-6.3-astra`. Fast is optional with `--fast`. |
-| Claude Code | `--profile opus-high` | Sign in to Claude Code or set `ANTHROPIC_API_KEY` with access to `claude-opus-5-6`. |
-| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` and choose a Gemini model supported by your CLI. |
-| OpenCode v2 | `--agent opencode --model "$OPENCODE_MODEL"` | Choose a `provider/model` that supports images and tools. See [provider setup](docs/architecture.md#agent-sessions). |
+**How we review tasks.** When deciding which PRs to accept, we give priority to tasks where either model scores **below 0.4**. You don’t need to run a second model or repeat a run to get a lower score.
+
+Evaluation runs locally on your GPU and uses your model quota. To make the most of it, [verify your reference](#verify-the-reference) first. Check the [tested versions and supported modes](docs/harness-adapter.md#implemented-linux-modes), [set up your chosen CLI](#cli-setup-and-other-models) on `PATH` and run `bash scripts/setup-agent.sh` once per installation.
+
+### Run a model for your PR
 
 **Commit the task before a model run.** Include the scene, scorer, reference, images, assets, manifest and any simulator patch. Unrelated work elsewhere in the repository can stay uncommitted. Preview and reference verification work while you edit.
 
@@ -129,18 +147,34 @@ git add tasks/my_task
 git commit -m "Prepare my_task for evaluation"
 ```
 
-For submission, choose **one** of the following. Set `VERIFY_DIR` to the folder printed by `gib verify` or omit `--verification` to verify in the same command.
+Choose one command below. Set `VERIFY_DIR` to the folder printed by `gib verify` or omit `--verification` to verify in the same command.
 
-| Accepted run | Command |
+| Model | Command |
 |---|---|
 | **Astra-6.3 High x Codex** | `gib eval tasks/my_task --profile astra-high --verification "$VERIFY_DIR"` |
 | **Opus-5.6 High x Claude Code** | `gib eval tasks/my_task --profile opus-high --verification "$VERIFY_DIR"` |
 
-Each completed evaluation prints a new folder under `output/`. Look for `"eligible": true` in `report.json`. One valid run with unrounded progress **below 0.4** qualifies. Exactly 0.4 does not. The other models are available for experiments.
+Each completed evaluation prints a new folder under `output/`. In `report.json`, look for `"eligible": true` and your score in `progress`. Keep the folder for [submission](#submit-a-pull-request).
+
+Already have a valid run that an older version marked ineligible because of its score? You can reuse it. `gib submit` checks the original evidence against the current requirements.
+
+### CLI setup and other models
+
+For your PR, you only need Codex or Claude Code. The other CLIs are available for experiments. `gib eval` and `gib suite` share the [Harness Adapter contract](docs/harness-adapter.md).
+
+| CLI | Example selection | Setup |
+|---|---|---|
+| Codex | `--profile astra-high` | Sign in to Codex with access to `gpt-6.3-astra`. Fast is optional with `--fast`. |
+| Claude Code | `--profile opus-high` | Sign in to Claude Code or set `ANTHROPIC_API_KEY` with access to `claude-opus-5-6`. |
+| Antigravity | `--agent agy --model "$GEMINI_MODEL"` | Set `GEMINI_API_KEY` for API access. For an existing SSH file-based login with CLI 1.6.5, set `AGY_USE_LOGIN=1` and `GEMINI_MODEL=gemini-4-neon-high`. |
+| DeepSeek Harness | `--agent dsh --model "$DEEPSEEK_MODEL" --effort high` | Install the pinned `@deepseek-ai/dsh` npm package and set `DEEPSEEK_API_KEY`. |
+| Kimi Code | `--agent kimi --model "$KIMI_MODEL"` | Install the pinned `@moonshot-ai/kimi-code` npm package and set `MOONSHOT_API_KEY`. |
+| Qwen Code | `--agent qwen --model "$QWEN_MODEL"` | Install the pinned `@qwen-code/qwen-code` npm package. Set `DASHSCOPE_API_KEY` and `QWEN_BASE_URL` to use an official DashScope Chat Completions API root. |
+| OpenCode v2 | `--agent opencode --model "$OPENCODE_MODEL"` | Choose a `provider/model` that supports images and tools. See [provider setup](docs/architecture.md#agent-sessions). |
 
 ## Submit a pull request
 
-You can change assets, images, scoring or other task inputs after evaluation. Choose any qualifying run for this task. Keep its original commit in your branch history so reviewers can reproduce that revision. Squashing or rebasing away the evaluated commit breaks the link.
+You can change assets, images, scoring or other task inputs after evaluation. Choose one valid Astra or Opus run for this task. Keep its original commit in your branch history so reviewers can reproduce that revision. Squashing or rebasing away the evaluated commit breaks the link.
 
 Copy the last frame of the selected model video into `assets/rollout-final.png` at its original resolution. This file is review evidence. Keep it out of the scene, reference, scorer and model inputs. Adding this frame does not require another run.
 
@@ -180,9 +214,11 @@ Follow the [template](.github/pull_request_template.md) in order.
 
 1. **Task overview** — Give the human-readable task name and describe the physical outcome in one or two sentences.
 2. **Why is a goal image needed? (Why isn't language alone enough?)** — Focus on specifying the final state. Give an example of two arrangements a short description could fit. Explain which directions, correspondences or measurements would be awkward to spell out and which view makes them clear. For a tilted cube, a description would have to name the far face, define which edge is up and locate each colour relative to that edge. The views show those relationships together. A sequence of moves answers a different question.
-3. **Scene and goals** — Embed the initial scene, every goal in manifest order and the selected model's final frame. Label each [intermediate goal](#choosing-goal-images) explicitly, for example **Goal 1 (intermediate)**. Explain what the final state hides. Caption the model frame with its unrounded progress below 0.4 and what remained incomplete. Use direct image links pinned to the submitted commit so reviewers can inspect all images inline.
+3. **Scene and goals** — Embed the initial scene, every goal in manifest order and the selected model's final frame. Label each [intermediate goal](#choosing-goal-images) explicitly, for example **Goal 1 (intermediate)**. Explain what the final state hides. Caption the model frame with its unrounded progress, elapsed time and what the robot accomplished. Use direct image links pinned to the submitted commit so reviewers can inspect all images inline.
 4. **Evaluation** — Copy the current reference scores, selected model label and unrounded progress from `submission.json`. Link the evaluated commit and summarize changes since that run.
 5. **Score trajectories** — Show how both references and the selected model progressed. Include the start, meaningful gains and losses, and the terminal sample with times or motion numbers and the physical state. Combine matching reference trajectories. If progress stayed flat, show what the robot attempted and why it earned no additional credit. Label scores recomputed on partial histories as offline diagnostics. Only terminal scores are official.
 6. **Submission checklist** — Complete all 15 items with evidence, including how the initial layout is supported, the scale comparison and any reason for simplification.
 
-Keep `output/` private, including videos, model traces, credentials and raw records. Maintainers independently verify and rerun accepted tasks.
+Please keep `output/` private, including videos, model traces, credentials and raw records. Maintainers independently verify and rerun accepted tasks.
+
+Thank you for taking the time to build a task and share what you learned. We look forward to seeing your robot in action!

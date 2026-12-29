@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -108,6 +109,7 @@ class ScriptRecorder:
         if self.pending:
             raise RuntimeError("Incomplete script call, cannot seal the recording")
         manifest = dict(schema=SCHEMA, count=self.count, packages=self.packages, python=_python(),
+                        work_dir=str(self.root / "work"),
                         calls_sha256=_digest(self.path / "calls.jsonl"))
         with (self.path / "manifest.json").open("x") as stream:
             json.dump(manifest, stream, indent=2)
@@ -127,6 +129,11 @@ class ScriptPackage:
         if (self.manifest["schema"] != SCHEMA or
                 self.manifest["calls_sha256"] != _digest(path / "calls.jsonl")):
             raise ValueError("Script recording schema or digest mismatch")
+        # Earlier recordings only identify their working directory in situ.
+        work = self.manifest.get("work_dir", str(path.parent.resolve() / "work"))
+        if not isinstance(work, str) or not Path(work).is_absolute() or Path(work).name != "work":
+            raise ValueError("Invalid recorded working directory")
+        self.work_prefix = f"cd {shlex.quote(work)} && "
         with (path / "calls.jsonl").open() as stream:
             self.calls = [json.loads(line) for line in stream]
         if len(self.calls) != self.manifest["count"]:
@@ -137,6 +144,9 @@ class ScriptPackage:
             if (type(call["call"]) is not int or call["call"] <= last or call["cwd"] != "work"
                     or not isinstance(call["cmd"], str)):
                 raise ValueError("Invalid script sequence")
+            result = call.get("result")
+            if not isinstance(result, dict) or type(result.get("exit_code")) is not int:
+                raise ValueError(f"Missing live exit code for script call {call['call']}")
             last = call["call"]
             for name, entry in call["files"].items():
                 rel = Path(name)
@@ -196,8 +206,18 @@ class ScriptPackage:
                     with (self.objects / entry["sha256"]).open("rb") as source, target.open("xb") as out:
                         shutil.copyfileobj(source, out)
                     target.chmod(entry["mode"])
-            result = run(root, row["cmd"])
-            yield dict(call=row["call"], duration_ns=result["duration_ns"], exit_code=result["exit_code"])
+            # The sandbox already starts in the restored work/. Rebind only this
+            # literal initial cd, never paths embedded in the script or its data.
+            cmd = row["cmd"]
+            if cmd.startswith(self.work_prefix):
+                cmd = "cd . && " + cmd[len(self.work_prefix):]
+            result = run(root, cmd)
+            expected = row["result"]["exit_code"]
+            actual = result.get("exit_code")
+            if type(actual) is not int or actual != expected:
+                raise ValueError(f"Script call {row['call']} exited with {actual!r} on replay, "
+                                 f"expected live exit code {expected}")
+            yield dict(call=row["call"], duration_ns=result["duration_ns"], exit_code=actual)
             shutil.rmtree(root / "work")
             previous = {name: v for name, v in files.items() if name.startswith("obs/")}
 

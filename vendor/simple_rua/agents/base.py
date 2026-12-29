@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from simple_rua import PACKAGE
 from simple_rua.system import host
 
+# A conservative worker may have to compute a long stretch of physics before
+# returning a tool result. This host transport limit never advances the task clock.
+ROBOT_TIMEOUT_S = 1800
+
 
 class ToolError(RuntimeError):
     """The registered MCP tool returned isError, with a working transport."""
@@ -97,6 +101,8 @@ class Harness(ABC):
     model_required = True
     session_env = ()
     efforts = ()
+    adapter_v1 = False
+    mcp_id_key = None
     audited = False
     fast_tier = False
 
@@ -110,6 +116,7 @@ class Harness(ABC):
         self.cli_path = cli_path or os.environ["PATH"]
         self.stack, self.test_url = stack, test_url
         self.home = out / "trace/home"
+        self._version = None
 
     @classmethod
     def options(cls, model, effort):
@@ -128,8 +135,10 @@ class Harness(ABC):
                     XDG_CONFIG_HOME=str(self.home/".config"), XDG_CACHE_HOME=str(self.home/".cache"))
 
     def version(self):
-        return subprocess.check_output([self.name, "--version"], cwd=self.out / "work",
-                                       env=self.environment(), text=True).strip()
+        if self._version is None:
+            self._version = subprocess.check_output([self.name, "--version"], cwd=self.out / "work",
+                                                    env=self.environment(), text=True).strip()
+        return self._version
 
     def robot(self, opening: Opening):
         args = [*host.MCP_FLAGS, "-B", "-m", "simple_rua.tools.robot", str(self.out), *opening.tools]
@@ -151,7 +160,7 @@ class Harness(ABC):
 
     @staticmethod
     def submitted(event):
-        """True only for an explicit final submission. Otherwise use successful process exit."""
+        """Identify a native submission marker. An exit code alone cannot seal an Adapter v1 run."""
         return False
 
     @staticmethod
@@ -165,28 +174,13 @@ class Harness(ABC):
         """Check native tool use and signal new evidence to the session."""
         raise NotImplementedError
 
-    def live_requests(self):
-        trace = self.evaluation.trace
-        if (trace / self.trace_name).is_file():
-            yield from self.model_requests(trace)
-
-    @staticmethod
-    def ready(requests, through_ns, final):
-        from simple_rua.recording.decisions import MissingEvidence
-        if all(r.status == "completed" for r in requests):
-            return True
-        if final or any(r.status in ("cancelled", "failed") for r in requests):
-            raise MissingEvidence("Missing or failed provider request")
-        return False
-
     def receipts(self, timed_out):
         ev = self.evaluation
         requests = ev.requests()
-        if (not requests or ev.inflight or any(
-                r.status != "completed" or r.start_ns is None or r.end_ns is None for r in requests)):
+        if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")
         return [dict(request=r.id, model=r.model, effort=self.effort, effort_source="invocation",
-                     tier=None, timing_source=r.timing_source) for r in requests if r.status == "completed"]
+                     tier=None, timing_source=r.timing_source, status=r.status) for r in requests]
 
     @classmethod
     def check_launch(cls, argv, model, effort):
@@ -215,6 +209,41 @@ class Harness(ABC):
     @staticmethod
     def shutdown_warning(first, info, code):
         return False
+
+
+class ProbedHarness(Harness):
+    """Native clients that write scoped call IDs and one receipt per finished attempt."""
+
+    def collect_evidence(self):
+        ev = self.evaluation
+        ev.read_probe(ev.trace / f"{self.name}-probe.jsonl")
+
+    @classmethod
+    def _rows(cls, trace):
+        path = trace / f"{cls.name}-requests.jsonl"
+        if path.exists():
+            with path.open() as stream:
+                for line in stream:
+                    if not line.endswith("\n"):
+                        raise ValueError(f"Truncated {cls.name} provider receipt")
+                    yield json.loads(line)
+
+    def checked_probe(self, timed_out, *, submitted=True):
+        ev = self.evaluation
+        attempts = ev.requests()
+        if not timed_out:
+            last = ev.ends.get(attempts[-1].id) if attempts else None
+            if not submitted or not last or not last.final or len(attempts) != len(ev.ends):
+                ev.failures.add(f"missing_{self.name}_submission")
+            keys = {(rid, cid) for rid, end in ev.ends.items() for cid in end.calls}
+            if (keys != ev.deliveries.keys() or len(keys) != len(ev.bindings)
+                    or keys != {v[:2] for v in ev.bindings.values()}):
+                ev.failures.add(f"incomplete_{self.name}_tools")
+        rows = list(self._rows(ev.trace))
+        expected = [(r.id, r.start_ns, r.end_ns, r.status, self.model) for r in attempts if r.end_ns is not None]
+        if not rows or [(r["id"], r["start_ns"], r["end_ns"], r["status"], r["model"]) for r in rows] != expected:
+            ev.failures.add(f"invalid_{self.name}_receipts")
+        return attempts, rows
 
 
 def stream_json_submitted(event):

@@ -54,11 +54,6 @@ def parser():
             p.add_argument("--verification", type=Path)
         if cmd == "eval":
             agents.options(p)
-            p.add_argument(
-                "--lookahead",
-                action=argparse.BooleanOptionalAction,
-                help="Default on for stock physics, off for task patches. A patch must declare rewindable=true to opt in.",
-            )
     return root
 
 

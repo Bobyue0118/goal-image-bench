@@ -39,9 +39,8 @@ class Recorder(ExitStack):
             stream = self.movie.add_stream("libx264", rate=self.spec.fps)
             stream.width, stream.height, stream.pix_fmt = w, h, "yuv420p"
             stream.time_base = stream.codec_context.time_base = Fraction(1, 1_000_000)
-            self.options = dict(preset="veryfast", crf="17", tune="zerolatency", bf="0",
-                                g=str(self.spec.fps), threads="3")
-            stream.options = self.options.copy()
+            stream.options = dict(preset="veryfast", crf="17", tune="zerolatency", bf="0",
+                                  g=str(self.spec.fps), threads="3")
             self.stream = stream
             self.converter = av.video.reformatter.VideoReformatter()
             self.movie.start_encoding()
@@ -53,47 +52,17 @@ class Recorder(ExitStack):
             self.enter_context(stack.pop_all())
         return self
 
-    def _room(self, meta=None):
+    def _room(self, meta):
         while self.pending and self.pending[0].done():
             self.pending.popleft().result()
         if len(self.pending) == self.capacity:
             start = time.monotonic_ns()
             self.pending.popleft().result()
-            if meta is not None:
-                meta["encoder_wait_ns"] = time.monotonic_ns() - start
-                if "host" in meta:
-                    meta["host"]["blocked_ns"] = start
+            meta["encoder_wait_ns"] = time.monotonic_ns() - start
+            if "host" in meta:
+                meta["host"]["blocked_ns"] = start
 
-    def stage(self, rgb, target_ns, timing):
-        """Compress in stream order. Nothing touches the muxer or public index yet."""
-        if rgb is None or rgb.shape != self.spec.start.shape or rgb.dtype.name != "uint8":
-            raise ValueError("Invalid RGB exposure during lookahead")
-        self._room()
-        timing["stage_submit_ns"] = time.monotonic_ns()
-        future = self.encoder.submit(self._compress, rgb, (target_ns + 500) // 1000, timing)
-        self.pending.append(future)
-        return future
-
-    def restart_encoder(self):
-        """A discarded P frame must never become a reference for the next image."""
-        import av
-        for future in self.pending:
-            future.result()
-        self.pending.clear()
-        if self.codec.encode():
-            raise ValueError("Lookahead requires zero-delay video")
-        original = self.stream.codec_context
-        codec = av.CodecContext.create("libx264", "w")
-        codec.width, codec.height, codec.pix_fmt = original.width, original.height, original.pix_fmt
-        codec.time_base, codec.framerate = original.time_base, original.framerate
-        codec.flags = original.flags
-        codec.options = self.options.copy()
-        codec.open()
-        if codec.extradata != original.extradata:
-            raise ValueError("Incompatible H.264 headers after rollback")
-        self.codec = codec
-
-    def append(self, sample, publish, *, staged=None):
+    def append(self, sample, publish):
         if self.origin is None:
             self.origin = sample.mono_ns
         task_ns = sample.target_ns
@@ -107,7 +76,7 @@ class Recorder(ExitStack):
                 sample.tick == self.current["tick"] and not sample.terminal):
             raise ValueError(f"Non-increasing video PTS or tick at frame {self.count}")
         self.pts = pts
-        rendered = sample.rgb is not None or staged is not None
+        rendered = sample.rgb is not None
         if sample.rgb is not None and (sample.rgb.shape != self.spec.start.shape or sample.rgb.dtype.name != "uint8"):
             raise ValueError(f"Unexpected RGB format at tick {sample.tick}")
         if rendered:
@@ -147,13 +116,15 @@ class Recorder(ExitStack):
         self._room(meta)
         if timing is not None:
             timing["submit_ns"] = time.monotonic_ns()
-        self.pending.append(self.encoder.submit(self._encode, sample.rgb, meta, staged))
+        self.pending.append(self.encoder.submit(self._encode, sample.rgb, meta))
         self.count += 1
 
-    def _compress(self, rgb, pts, staging=None):
+    def _encode(self, rgb, meta):
         import av
-        if staging is not None:
-            staging["stage_start_ns"] = time.monotonic_ns()
+        timing = meta.get("host")
+        if timing is not None:
+            timing["encode_start_ns"] = time.monotonic_ns()
+        pts = meta["pts_us"]
         if rgb is not None:
             image = av.VideoFrame.from_ndarray(rgb, format="rgb24")
             self.frame = self.converter.reformat(image, format=self.stream.pix_fmt)
@@ -161,17 +132,6 @@ class Recorder(ExitStack):
         packet, = self.codec.encode(self.frame)
         if packet.pts != pts or packet.dts != pts:
             raise ValueError("Expected one in-order H.264 packet per exposure")
-        if staging is not None:
-            staging["stage_end_ns"] = time.monotonic_ns()
-        return packet
-
-    def _encode(self, rgb, meta, staged):
-        timing = meta.get("host")
-        if timing is not None:
-            timing["encode_start_ns"] = time.monotonic_ns()
-        packet = staged.result() if staged is not None else self._compress(rgb, meta["pts_us"])
-        if packet.pts != meta["pts_us"]:
-            raise ValueError("Staged video timestamp disagrees with committed frame")
         packet.stream = self.stream
         self.movie.mux(packet)
         if timing is not None:

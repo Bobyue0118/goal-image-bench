@@ -1,19 +1,66 @@
 """OpenCode v2 private CLI sessions with only the episode's robot MCP tools."""
 import json
 import os
+from pathlib import Path
+import sys
 
-from .base import Harness, Launch, Opening
+from .adapter import InferenceEnd, all_results
+from .base import Launch, ModelRequest, Opening, ProbedHarness
 
 
-class OpenCode(Harness):
+class OpenCode(ProbedHarness):
     name = "opencode"
+    stopped = False
 
-    audited = True
+    audited = adapter_v1 = True
+
+    def dispatch_condition(self, call, history):
+        # OpenCode's Chat parser releases its accepted calls together on stream termination.
+        return InferenceEnd(call.request_id)
+
+    resume_condition = staticmethod(all_results)
+
+    def configure_evaluation(self, launch):
+        if sys.platform != "linux" or self.version() != "opencode v2.6.3":
+            raise ValueError("OpenCode timing requires Linux and opencode v2.6.3")
+        self.attempts = []
+        plugins = self.home / ".config/opencode/plugins"
+        plugins.mkdir()
+        (plugins / "gib.js").write_bytes(Path(__file__).with_name("opencode_probe.js").read_bytes())
+        launch.env.update(GIB_OPENCODE_MODEL=self.model,
+                          GIB_OPENCODE_REQUESTS=str(self.evaluation.probe_file("opencode-requests.jsonl")),
+                          GIB_OPENCODE_PROBE=str(self.evaluation.probe_file("opencode-probe.jsonl")))
+        return launch
+
+    def provider_start(self, request_id, at_ns, body):
+        # The private relay independently validates the outbound model and tool surface.
+        tools = [item["function"]["name"] for item in body.get("tools", ())]
+        if sorted(tools) != sorted("robot_" + tool for tool in self.evaluation.tools):
+            raise ValueError("Unexpected OpenCode tool list")
+        self.attempts.append((at_ns, body["model"]))
+
+    def receipts(self, timed_out):
+        ev = self.evaluation
+        rows, _ = self.checked_probe(timed_out, submitted=self.stopped)
+        if not rows or len(rows) != len(self.attempts):
+            ev.failures.add("missing_opencode_attempt")
+            return []
+        receipts = []
+        for row, (sent, slug) in zip(rows, self.attempts, strict=True):
+            if (slug != self.model.split("/", 1)[1] or row.start_ns > sent
+                    or row.end_ns is not None and sent > row.end_ns):
+                ev.failures.add("unmatched_opencode_request")
+            if row.status == "completed":
+                receipts.append(dict(request=row.id, model=self.model, effort=None,
+                                     effort_source="invocation", tier=None, timing_source="opencode.chat"))
+        return receipts
 
     def observe_evaluation(self, event, stamp):
         part = event.get("part", {})
         if part.get("type") == "tool" or event.get("type") == "tool_use":
             self.evaluation.check_tool(part.get("tool"), "robot_")
+        if event.get("type") == "step_finish" and part.get("reason") == "stop":
+            self.stopped = True
 
     @classmethod
     def options(cls, model, effort):
@@ -29,10 +76,37 @@ class OpenCode(Harness):
         return "gib/" + model.split("/", 1)[1]
 
     @classmethod
+    def command(cls, model):
+        return [cls.name, "--standalone", "run", "--model", model, "--agent", "robot",
+                "--title", "SimpleRUA", "--format", "json"]
+
+    @classmethod
+    def check_launch(cls, argv, model, effort):
+        expected = cls.command(cls.evaluation_model(model))
+        files = argv[len(expected):-2]
+        if (effort or argv[:len(expected)] != expected or argv[-2:-1] != ["--"] or len(files) % 2
+                or any(arg != "--file" for arg in files[::2])):
+            raise ValueError("Expected the restricted OpenCode standalone robot profile")
+
+    @classmethod
     def model_requests(cls, trace):
-        if (trace / "opencode-provider.jsonl").exists():
+        if (trace / "adapter.json").exists():
+            for row in cls._rows(trace):
+                yield ModelRequest(**row)
+        elif (trace / "opencode-provider.jsonl").exists():
             from .transport import requests
             yield from requests(trace, cls.name)
+
+    @classmethod
+    def native_usage(cls, trace):
+        if (trace / "adapter.json").exists():
+            with (trace / cls.trace_name).open() as stream:
+                for row in map(json.loads, stream):
+                    event = row["event"]
+                    if event["type"] == "step_finish" and "tokens" in event["part"]:
+                        t = event["part"]["tokens"]
+                        yield dict(input_tokens=t["input"] + t["cache"]["read"] + t["cache"]["write"],
+                                   output_tokens=t["output"] + t["reasoning"])
 
     def provider(self):
         from .transport import relay
@@ -80,8 +154,7 @@ class OpenCode(Harness):
         path = self.home / ".config/opencode/opencode.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config))
-        argv = ["opencode", "--standalone", "run", "--model", model, "--agent", "robot",
-                "--title", "SimpleRUA", "--format", "json"]
+        argv = self.command(model)
         for image in opening.images:
             argv.extend(["--file", image])
         return Launch([*argv, "--", opening.prompt(attachments=True)], env, "attachments")

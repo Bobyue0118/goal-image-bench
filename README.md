@@ -38,7 +38,13 @@ We estimate how long a person would wait for a real robot using a shared [evalua
 
 ## Contribute a task
 
-What can you show a robot in a picture that it still struggles to do? Start with an empty station and design your own scene, goal images, deadline and scoring rules.
+What can you show a robot in a picture that it still struggles to do? We’d love to build Goal Image Bench with you!
+
+**[Join us as a co-author!](CONTRIBUTING.md#join-us-as-a-co-author)** Submit one or more tasks via pull requests to the `task` branch before **January 18, 2027 at 23:59 AoE** (Anywhere on Earth).
+
+**If we accept at least one of those tasks, you’ll be listed as a co-author on the Goal Image Bench paper.**
+
+Start with an empty station and design your own scene, goal images, deadline and scoring rules.
 
 | Station | Robot | Cameras |
 | --- | --- | --- |
@@ -53,7 +59,8 @@ Both stations use **Newton** for physics and **Isaac Sim RTX** for rendering. Ke
 - **The scale makes sense.** Use plausible real-world dimensions. If you enlarge or shrink objects beyond that range, [prefix the task ID with `simplified_`](CONTRIBUTING.md#asset-scale-and-task-names) and explain why.
 - **The robot can solve it.** Your reference solution scores **1.0 twice** using only public robot commands.
 - **Progress is measurable.** A reachable intermediate state earns meaningful partial credit.
-- **The task is challenging.** One validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** scores **below 0.4** before rounding.
+
+For your PR, run **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** once and report the unrounded progress score. **Any valid score is welcome.** When deciding which tasks to accept, reviewers give priority to tasks where either model scores **below 0.4**.
 
 [View the full submission checklist](CONTRIBUTING.md#checklist-before-submission) · [Check current model support](CONTRIBUTING.md#model-evaluation)
 
@@ -80,7 +87,7 @@ gib preview tasks/my_task
 
 Choose a unique lowercase snake_case ID for the folder and a descriptive `--name` for readers. Use `--station franka` for a single arm. The first preview may take a few minutes to compile shaders.
 
-Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and evaluate it using **your own model quota**. Push your branch to your fork and open [one pull request per task](CONTRIBUTING.md#submit-a-pull-request) with **`task`** as the upstream base. Maintainers independently verify and rerun tasks before publishing results.
+Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Once you’ve verified your task and run one model, push your branch to your fork and open [one pull request per task](CONTRIBUTING.md#submit-a-pull-request) with **`task`** as the upstream base. Maintainers independently verify and rerun tasks before publishing results.
 
 <details>
 <summary><strong>Verify, evaluate and submit</strong></summary>
@@ -95,7 +102,7 @@ gib verify tasks/my_task
 
 Verification rebuilds the images, checks the live starting frame, runs the reference twice and tests for partial credit. Inspect the videos and test a plausible wrong result against your scorer.
 
-Install one of the [supported agent CLIs](CONTRIBUTING.md#model-evaluation). The script sandbox requires Linux Landlock and Python 3.12 at `/usr/bin/python3`. Set `VERIFY_DIR` to the folder printed by `gib verify`. Run the setup script once, then commit your task before using model quota.
+Install [Codex or Claude Code](CONTRIBUTING.md#model-evaluation). Evaluation runs locally on your GPU and uses your model quota. The script sandbox requires Linux Landlock and Python 3.12 at `/usr/bin/python3`. Set `VERIFY_DIR` to the folder printed by `gib verify`. Run the setup script once, then commit your task before evaluation.
 
 ```bash
 bash scripts/setup-agent.sh
@@ -104,9 +111,9 @@ git commit -m "Prepare my_task for evaluation"
 gib eval tasks/my_task --profile astra-high --verification "$VERIFY_DIR"
 ```
 
-Use `--profile opus-high` for Claude Code. You can also [evaluate Gemini and OpenCode](CONTRIBUTING.md#model-evaluation).
+Use `--profile opus-high` for Claude Code. The [model evaluation guide](CONTRIBUTING.md#model-evaluation) lists all seven CLIs. The [Harness Adapter specification](docs/harness-adapter.md) explains the timing evidence required for each one.
 
-Pick one qualifying run. Set `EVAL_ID` to its folder name under `output/`.
+Select one valid Astra or Opus run and set `EVAL_ID` to its folder name under `output/`. Report its score from `submission.json` in your PR.
 
 ```bash
 gib submit tasks/my_task --eval "$EVAL_ID"

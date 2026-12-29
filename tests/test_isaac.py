@@ -1,4 +1,4 @@
-"""Opt-in test against real Isaac Sim RTX. Exercise the first exposure after a cut."""
+"""Opt-in test against real Isaac Sim RTX. Check scene changes and confirmed frame timing."""
 
 import os
 import tempfile
@@ -14,7 +14,7 @@ from gib.stations.camera import external
 
 @unittest.skipUnless(os.environ.get("GIB_TEST_ISAAC") == "1", "requires an RTX GPU and Isaac Sim")
 class IsaacTest(unittest.TestCase):
-    def test_calibrated_rewind(self):
+    def test_calibrated_scene_reset(self):
         from gib.runtime.build import compile_scene, renderer
 
         def scene(sign):
@@ -55,11 +55,10 @@ class IsaacTest(unittest.TestCase):
                     np.median(np.where((r > 3 * g) & (r > 3 * b) & (r > 70))[1]), 605 + sign * 112, delta=3
                 )
 
-    def test_serial_and_partial_commit(self):
-        """Cut a live RTX exposure stream, then trigger protection in the retained world."""
+    def test_partitioned_physics_and_protection(self):
+        """Intermediate time boundaries must preserve exposures, video timing and real retreat."""
         import json
         import threading
-        from concurrent.futures import ThreadPoolExecutor
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -103,7 +102,7 @@ class IsaacTest(unittest.TestCase):
                         dict(initial=start, target=start),
                         "",
                     )
-                    for trial in ("serial", "cut"):
+                    for trial in ("serial", "partitioned"):
                         run = root / trial
                         (run / "video").mkdir(parents=True)
                         (run / "trace").mkdir()
@@ -117,9 +116,9 @@ class IsaacTest(unittest.TestCase):
                                 events.append((kind, fields["data"]))
 
                         stop = threading.Event()
-                        with (run / "frames.jsonl").open("w") as trace, ThreadPoolExecutor(1) as worker:
+                        with (run / "frames.jsonl").open("w") as trace:
                             env = Episode(p, trace)
-                            d = Driver(env, None, lookahead=trial == "cut")
+                            d = Driver(env, None)
                             d.stop = stop
                             d.bridge = SimpleNamespace(publish=lambda frame: None, log=log)
                             with (
@@ -127,44 +126,33 @@ class IsaacTest(unittest.TestCase):
                                 Recorder(run, env.spec) as d.recorder,
                                 patch.object(sensor, "reset_history", wraps=sensor.reset_history) as reset,
                             ):
-                                d.renderer = worker
                                 d.recorder.append(d.sample(), d.bridge.publish)
-                                if trial == "cut":
-                                    d.released()
-                                    a = d.ahead
-                                    a.start -= 10**9
-                                    while len(a.frames) < 8:
-                                        a.advance()
-                                        a._drain()
+                                if trial == "partitioned":
+                                    for boundary in (33_333_333, 33_333_334, 96_000_000, 100_000_000):
+                                        d.until(boundary)
                                 d.until(120_000_000)
-                                self.assertEqual(reset.call_count, int(trial == "cut"))
+                                self.assertEqual((d.runtime.tick, d.frame), (30, 4))
                                 c = d.runtime.controller
                                 with patch.object(
                                     c, "wrist_forces", return_value=np.full(len(c.wrists), 51.0)
                                 ):
                                     d.until(124_000_000)
                                 d.until(500_000_000)
-                                self.assertEqual(reset.call_count, int(trial == "cut"))
+                                reset.assert_not_called()
                                 self.assertEqual([k for k, _ in events], ["safety.trigger", "safety.end"])
                                 d.recorder.finish("finished", 0)
                         (run / "trace/session.jsonl").write_text("\n".join(session))
                         finalize(run, 0)
                         perf = json.loads((run / "performance.json").read_text())
                         self.assertEqual(perf["protections"], 1)
-                        self.assertEqual(perf["kept"], 3 if trial == "cut" else 0)
-                        self.assertEqual(perf["dropped"], 5 if trial == "cut" else 0)
-                        for key in ("discarded_ticks", "checkpoint_ns", "restore_ns", "render_rebuild_ns"):
-                            self.assertEqual(perf[key] > 0, trial == "cut")
+                        self.assertNotIn("rollbacks", perf)
                         with (run / "video/frames.jsonl").open() as f:
                             frames = list(map(json.loads, f))
                         pts = [r["pts_us"] for r in frames]
                         self.assertEqual(
                             perf["committed_encode_ns"],
                             sum(
-                                h["encode_end_ns"]
-                                - h["encode_start_ns"]
-                                + h.get("stage_end_ns", 0)
-                                - h.get("stage_start_ns", 0)
+                                h["encode_end_ns"] - h["encode_start_ns"]
                                 for h in (frame["host"] for frame in frames)
                             ),
                         )

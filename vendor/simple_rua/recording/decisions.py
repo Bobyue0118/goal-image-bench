@@ -1,13 +1,5 @@
-"""A serial agent can start a tool before the last bytes of a response arrive.
-
-Each request forks a response stream and a serial chain of tool calls. Both
-must finish before the next request. Host gaps are *never* edges of the graph.
-Only external inputs are frozen. Controller and sensor costs come from the
-current simulation, or from its immutable measurement for a time-only audit.
-"""
-from bisect import bisect_right
+"""Frozen serial programs for reference demonstrations and historical replays."""
 import json
-import time
 
 FORMAT = "simple-rua.decisions.v1"
 
@@ -20,36 +12,6 @@ def ns(value):
     if type(value) is not int or value < 0:
         raise MissingEvidence(f"Invalid duration {value!r}")
     return value
-
-
-def program(requests, native, sends, through):
-    """Resolve monotonic host evidence into offsets relative to each request."""
-    groups = []
-    starts = []
-    for req in requests:
-        if req.start_ns is None:
-            raise MissingEvidence(f"No dispatch for request {req.id}")
-        if req.start_ns > through:
-            continue
-        if starts and req.start_ns < starts[-1] + groups[-1]["duration_ns"]:
-            raise MissingEvidence("Overlapping provider requests need explicit dependency evidence")
-        starts.append(req.start_ns)
-        end = min(through, req.end_ns if req.end_ns is not None else through)
-        groups.append(dict(request=req.id, duration_ns=ns(end - req.start_ns), calls=[]))
-    if not groups:
-        raise MissingEvidence("No remote request measurements")
-    activities = [(at, dict(id=i, tool=name)) for i, name, at in sends]
-    for a, b in native:
-        if a <= through:
-            activities.append((a, dict(native_ns=ns(min(b, through) - a))))
-    for at, event in sorted(activities, key=lambda x: x[0]):
-        i = bisect_right(starts, at) - 1
-        if i < 0:
-            raise MissingEvidence("Tool started before any measured request")
-        group = groups[i]
-        event["at_ns"] = min(group["duration_ns"], at - starts[i])
-        group["calls"].append(event)
-    return groups
 
 
 def schedule(groups, costs, scripts=None, *, limit=None):
@@ -102,25 +64,14 @@ def schedule(groups, costs, scripts=None, *, limit=None):
 
 
 class Decisions:
-    """Online driver input shared by measured and frozen decisions."""
+    """Execute an existing serial program. New agent sessions use StreamDecisions."""
 
-    def __init__(self, *, limit_ns, evidence=None, frozen=None):
-        if (evidence is None) == (frozen is None):
-            raise ValueError("Supply exactly one of telemetry or frozen decisions")
-        self.limit = limit_ns
-        self.evidence = evidence
-        self.sends, self.costs, self.starts = [], {}, {}
+    def __init__(self, *, limit_ns, frozen):
+        if not frozen:
+            raise ValueError("Expected a nonempty serial program")
+        self.limit = ns(limit_ns)
+        self.costs, self.starts = {}, {}
         self.groups = frozen
-        self.last_poll = 0
-
-    def _measure(self, through=None):
-        if self.evidence is None:
-            return
-        requests = self.evidence.requests(through_ns=through, final=through is None)
-        if through is None and any(r.end_ns is None for r in requests):
-            raise MissingEvidence("Session ended with open request")
-        self.groups = program(requests, self.evidence.native_intervals(), self.sends,
-                              through if through is not None else time.monotonic_ns())
 
     def _schedule(self):
         end, starts = schedule(self.groups, self.costs, limit=self.limit)
@@ -130,8 +81,6 @@ class Decisions:
         return end, starts
 
     def before(self, key, tool, sent_ns, now_ns):
-        self.sends.append((key, tool, sent_ns))
-        self._measure(sent_ns)
         _, starts = self._schedule()
         if key not in starts:
             return self.limit
@@ -145,32 +94,10 @@ class Decisions:
         self.costs[key] = ns(now_ns - self.starts[key])
 
     def finish(self, now_ns):
-        self._measure()
         end, starts = self._schedule()
         if starts.keys() != self.costs.keys() or end < now_ns:
             raise MissingEvidence("Unfinished decision sequence")
         return end
-
-    def poll(self, now_ns):
-        if not self.evidence:
-            return None
-        stamp = time.monotonic_ns()
-        if stamp - self.last_poll < 250_000_000:
-            return None
-        self.last_poll = stamp
-        requests = self.evidence.requests()
-        if not requests or any(r.start_ns is None for r in requests):
-            return None
-        # Do not extrapolate a late OTLP packet into the deadline. Wait for
-        # proof that a response was pending or completed through the cutoff.
-        known = max(max([r.end_ns or r.start_ns, *r.points.values()]) for r in requests)
-        if known <= max((t for _, _, t in self.sends), default=0):
-            return None
-        groups = program(requests, self.evidence.native_intervals(), self.sends, known)
-        end, _ = schedule(groups, self.costs, limit=self.limit)
-        if end >= self.limit:
-            self.groups = groups
-            return end
 
     def save(self, trace, end):
         """Write inputs separately from observed durations. Never feed these costs to Newton."""

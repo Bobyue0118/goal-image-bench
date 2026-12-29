@@ -1,0 +1,868 @@
+% Self-contained manuscript. Run pdflatex twice from docs/ for references.
+% The figures, algorithms and bibliography are all defined in this file.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1.08in,top=1.02in,bottom=1.02in,headheight=23pt,headsep=12pt,footskip=30pt]{geometry}
+\usepackage{newtxtext}
+\usepackage[scaled=0.92]{inconsolata}
+\usepackage{mathtools,amsthm}
+\usepackage{newtxmath}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,enumitem,caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning}
+\usepackage{algpseudocode}
+\usepackage{titlesec,fancyhdr}
+\usepackage{xcolor}
+\definecolor{Ink}{HTML}{14293B}
+\definecolor{Sea}{HTML}{00645D}
+\definecolor{Rust}{HTML}{96411D}
+\definecolor{Grey}{HTML}{44596A}
+\definecolor{Hair}{HTML}{B0BEC5}
+\author{Junshan Huang}
+\usepackage[pdfusetitle,colorlinks=true,linkcolor=Sea,citecolor=Sea,urlcolor=Sea,
+  pdftitle={Measuring Wall-Clock Time at Scale for Robot Use Agents on Long-Horizon Tasks},
+  pdfsubject={Goal Image Bench methodology for parallel simulation}]{hyperref}
+\usepackage{bookmark}
+
+\linespread{1.045}
+\setlength{\parindent}{1.12em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{1.4em}
+\setlength{\abovedisplayskip}{7pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{7pt plus 2pt minus 2pt}
+\setlength{\abovedisplayshortskip}{3pt}
+\setlength{\belowdisplayshortskip}{4pt}
+\setlength{\jot}{3pt}
+\setlist{leftmargin=1.7em,topsep=4pt,itemsep=3pt,parsep=0pt,partopsep=0pt}
+\setlength{\textfloatsep}{12pt}
+\setlength{\intextsep}{11pt}
+\captionsetup{hypcap=false,font=small,labelfont={bf,color=Ink},labelsep=period,
+              justification=raggedright,singlelinecheck=false,skip=5pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\titleformat{\section}{\large\bfseries\color{Ink}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{Ink}}{\thesubsection}{0.65em}{}
+\titlespacing*{\section}{0pt}{12pt plus 1pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt plus 1pt}{3pt}
+\newtheoremstyle{formal}{7pt}{5pt}{\normalfont}{}{\bfseries\color{Ink}}{.}{.45em}{}
+\theoremstyle{formal}
+\newtheorem{assumption}{Assumption}
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newcommand{\term}[1]{\textbf{#1.}\enspace}
+\newcommand{\unit}[1]{\,\mathrm{#1}}
+\newcommand{\ms}{\unit{ms}}
+\newcommand{\secT}{\unit{s}}
+\newcommand{\subm}{\mathrm{sub}}
+\newcommand{\termT}{\tau}
+\newcommand{\pred}{\operatorname{pred}}
+\newcommand{\ceil}[1]{\left\lceil #1\right\rceil}
+\newcommand{\floor}[1]{\left\lfloor #1\right\rfloor}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.35pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{Hair}\leaders\hrule height\headrulewidth\hfill}}
+\fancyhead[L]{\sffamily\footnotesize\bfseries\color{Sea}GOAL IMAGE BENCH}
+\fancyhead[R]{\sffamily\footnotesize\color{Grey}Deployment time in parallel simulation}
+\fancyfoot[L]{\sffamily\footnotesize\color{Grey}Methodology}
+\fancyfoot[R]{\sffamily\footnotesize\bfseries\color{Ink}\thepage}
+\raggedbottom
+\begin{document}
+
+\pdfbookmark[0]{Measuring deployment time}{paper}
+\enlargethispage{6pt}
+{\centering\color{Ink}\bfseries\fontsize{21}{24}\selectfont
+Measuring Wall-Clock Time at Scale for\\
+Robot Use Agents on Long-Horizon Tasks\par}
+\vspace{5pt}
+\makeatletter
+{\centering\color{Ink}\textbf{\@author}\par
+\small Rutgers University\par
+\href{mailto:junshan.huang@rutgers.edu}{\texttt{junshan.huang@rutgers.edu}}\par}
+\makeatother
+\vspace{7pt}
+\begin{list}{}{\setlength{\leftmargin}{1.25em}\setlength{\rightmargin}{1.25em}
+                \setlength{\topsep}{0pt}\setlength{\parsep}{0pt}}
+\item\small
+\term{Abstract}How can we fairly measure the time a person would wait for a robot use agent
+(RUA) to complete a long task when thousands of trials run in parallel on different
+machines? A slow simulator can inflate the measured time, while freezing the world
+during inference can give the agent an advantage. We define deployment time
+relative to a specified robot, model service and interaction policy. We reconstruct it from inference intervals, command issuance, controller
+events and feedback availability. The resulting schedule accounts for overlap and determines
+which physical state each decision can observe. We give sufficient conditions for invariance
+to simulator speed and parallel load, characterize when a trace cannot identify that schedule,
+and derive a conservative online execution rule. The guarantee is conditional on the service
+delivered to the agent and on the causal evidence available to the evaluator.
+\end{list}
+
+\section{The measurement problem}\label{sec:motivation}
+
+Consider a robot asked to arrange a desk before a meeting. A robot use agent controls
+the robot through software tools. Given a goal image, it locates books in the camera
+view, plans grasps, moves the arm and inspects the results. The user cares how much the robot achieves before the meeting
+and how long the task takes. We call the elapsed wall-clock time on the specified
+target system \emph{deployment time}.
+
+Running 1,000 trials of 20 minutes each would occupy one robot for nearly two
+weeks of continuous operation. Running simulated episodes in parallel makes larger studies
+practical, but workers differ in processor speed, rendering cost and concurrent load.
+If each of 300 sequential observations takes one extra second to render, a loaded
+worker can add five minutes to a trial. Charging that delay against the deadline
+changes which actions the same agent gets to attempt.
+
+Three natural measurements fail for different reasons. Elapsed time on the worker
+charges the agent for computing physics and rendering images. A clock that advances
+only while the arm moves gives the agent unlimited time to reason while the world
+stands still. Summing all inference and motion durations counts overlapping activity
+twice. The last two errors can also change the state of the world at subsequent decisions.
+A book can slip out of a grasp while the model considers what to do next.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1.22cm,y=0.59cm,font=\sffamily\footnotesize]
+  \foreach \x/\lbl in {0/0,2/2,5/5,6/6,9/9}{
+    \draw[Hair,densely dotted] (\x,0.05)--(\x,3.7);
+    \node[below,text=Grey] at (\x,0) {\lbl};
+  }
+  \draw[Grey,-{Stealth[length=4pt]}] (0,0)--(9.55,0) node[right] {$T$ (s)};
+  \node[left,text=Ink] at (-.08,3) {Model};
+  \node[left,text=Ink] at (-.08,1.85) {Arm};
+  \node[left,text=Ink] at (-.08,.75) {Feedback};
+  \fill[Sea] (0,2.67) rectangle (5,3.33);
+  \fill[Sea] (6,2.67) rectangle (9,3.33);
+  \fill[Ink] (2,1.52) rectangle (6,2.18);
+  \node[white] at (2.5,3) {Generate response};
+  \node[white] at (7.5,3) {Decide and submit};
+  \node[white] at (4,1.85) {Move book};
+  \draw[Sea,thick,-{Stealth[length=4pt]}] (2,2.67)--(2,2.18);
+  \draw[Rust,thick,-{Stealth[length=4pt]}] (6,.75)--(6,2.67);
+  \fill[Rust] (6,.75) circle[radius=2.1pt];
+  \node[anchor=west,text=Rust] at (6.12,.75) {Frame delivered};
+\end{tikzpicture}
+\caption{One decision can overlap execution. A move issued at 2 s finishes at 6 s.
+The next inference requires both the response and the image. With sensor latency
+omitted here, the episode lasts \(\max(5,2+4)+3=9\) s. The three seconds from
+2 to 5 count once.}\label{fig:overlap}
+\end{figure}
+
+\noindent
+We therefore define fairness with respect to simulator hardware at the level of
+\emph{each interaction}. Changing the worker should preserve when an agent can act
+and what it can know at that instant, given the same deployment conditions. A frame
+shown too early can change the next action even if a later delay cancels the timing
+error. Which events must an evaluator measure to preserve this property? We derive
+the schedule from those events, prove when workers agree and return to
+the book example on two workers in Section~\ref{sec:scale}.
+
+\clearpage
+\section{Deployment model}\label{sec:model}
+
+\subsection{System boundary and estimand}
+
+Fix a task, an initial state \(x(0)=x_0\), a deadline \(D>0\) and a deployment profile.
+The profile specifies the robot and its controllers, the sensor process, the cost assigned to
+computation, and the model service, including its network path. An agent comprises
+a model and a \emph{harness}, the software that presents observations, launches inference,
+issues tools and decides when to request further inference. Two harnesses using the
+same model can therefore induce different deployment times.
+
+The clock starts when the task inputs and initial image are available to the agent.
+Subsequent observations follow the sensor schedule.
+Let \(x(t)\) denote the physical state at deployment time \(t\), and let \(\mathcal H_t\)
+denote the history of physical events and decisions through \(t\). For a valid episode
+we report the elapsed time, progress and submission indicator
+\begin{equation}
+ \termT=\min\{T_{\subm},D\},\qquad
+ Y=\bigl(\termT,\,J(\mathcal H_{\termT}),\,\mathbf{1}\{T_{\subm}<D\}\bigr).
+ \label{eq:outcome}
+\end{equation}
+Here \(T_{\subm}\) is the time of explicit submission, or \(+\infty\) if none occurs.
+The task defines progress \(J\in[0,1]\) and its success criterion. The indicator records
+submission before the deadline. A submission can be unsuccessful. At equality the
+deadline takes precedence. The world is scored at the cutoff, without finishing pending
+motions or delivering late results.
+
+\subsection{Three clocks}
+
+\begin{center}
+\small\renewcommand{\arraystretch}{1.13}
+\begin{tabularx}{\linewidth}{@{}P{0.21\linewidth}Y@{}}
+\toprule
+\textbf{Quantity} & \textbf{Operational definition}\\
+\midrule
+Host time \(H\) & A worker's monotonic elapsed time. It includes inference, local
+scheduling, physics simulation, rendering, encoding and recording.\\
+Simulation time \(S\) & Time through the most recent completed control tick in the
+committed physical trajectory.\\
+Deployment time \(T\) & Elapsed time at the specified deployment. The task deadline,
+agent-visible clock, actions and observations all use this coordinate.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+With a fixed control period \(p\), the committed state at \(t\) is that of the last
+completed tick. A tick due at \(t\) precedes an exposure at \(t\). Thus
+\begin{equation}
+ S(t)=p\floor{t/p},\qquad 0\le t-S(t)<p.
+ \label{eq:grid}
+\end{equation}
+A renderer may take seconds of \(H\) to produce an image of a single tick.
+Its duration leaves both the exposure time and the represented state unchanged.
+While the model thinks, the controller holds its targets or executes motion, and
+objects continue to evolve under gravity and contact.
+
+\subsection{Which delays enter the deployment?}
+
+The evaluated agent includes its model, official API service and harness. A faster API
+can release a command sooner and leave the robot more time to act. We retain measured
+service latency, including provider queues and network transit, together with physical
+motion and sensor delays. We assign zero online duration to built-in kinematics and
+sandboxed analysis. Section~\ref{sec:account} bounds the latter independently.
+A permitted native harness operation with a nonzero cost contributes its own interval.
+
+Evaluator queues, graphics, recording and privileged scoring consume host time only.
+Subtracting a render interval from the host duration would also remove any inference
+that ran concurrently. The evaluator therefore times each activity at its source.
+
+\clearpage
+\section{Observations and assumptions}\label{sec:assumptions}
+
+Causal order \cite{lamport1978} tells us which events can influence one another.
+Elapsed time also requires durations on a common scale. For each event, record its
+source, episode, sequence, request and call identifiers, its occurrence time and the
+time its record arrived. Compute differences on one monotonic clock. Crossing clock
+domains requires a measured mapping with uncertainty bounds. Resolve any ambiguity
+that can change event order or frame selection before certifying the interaction.
+
+\begin{assumption}[Measurable model service]\label{a:service}
+Each active inference interval \(j\) has a measured start \(d_j\), completion \(e_j\)
+and, for each complete command \(i\) it emits, a release marker \(g_i\) in the
+same time domain. The interval includes ordinary service and network delays.
+When inference suspends for tool feedback, the interval ends. Inference that continues
+while a tool executes remains timed. The enclosing harness operation can span both.
+\end{assumption}
+
+\noindent
+The marker \(g_i\) records when the model has emitted a complete, executable command.
+A harness may impose a further intentional gate. Let \(m_i\) record the actual send at
+the robot bridge. Host congestion can delay \(m_i\) beyond \(g_i\). A partial argument
+or a delayed log receipt cannot by itself establish \(g_i\).
+
+\begin{assumption}[Observable synchronization]\label{a:sync}
+The harness exposes the prerequisites that release each request and any intentional
+gate on a command. The evaluator can associate every accepted call with a unique
+source, its outcome and its delivery status. A request may emit zero or more calls.
+The harness may resume after a subset of the pending results.
+\end{assumption}
+
+\begin{assumption}[Causal execution]\label{a:control}
+The evaluator can defer an interaction until its inputs are available in deployment
+time, while preserving the agent state and measured service. If a model accepts new
+inputs during generation, it must admit synchronization at the relevant input
+boundaries or receive those inputs on time. Each bounded interval contains finitely
+many events, including events with zero duration.
+\end{assumption}
+
+\begin{assumption}[Ordered admission]\label{a:order}
+The system accepts commands in nondecreasing order of deployment issue time, breaking
+ties by a stable source sequence. This is the first-in, first-out (FIFO) assumption
+on calls. Timing records may arrive out of order before admission. A later call
+whose issue time precedes an already accepted call invalidates the episode.
+\end{assumption}
+
+\begin{assumption}[Isolation]\label{a:isolation}
+Given the same inputs, the target service durations, the command offsets within
+inference, and the device laws are independent of simulator load. With fixed
+random inputs, each device transition is deterministic. The agent accesses the task
+only through the measured interface. Host time and speculative states are hidden.
+\end{assumption}
+
+\subsection{Consequences for measurement}
+
+A tool result has three observable stages. The device produces a value, the local
+transport receives it, and the harness makes it available as an input. A local receipt
+cannot prove that the harness received the value. We match the stages by identifier
+and record failures separately. In particular, several calls with the same tool name
+can come from one response. Matching by name or the most recently completed
+response is insufficient.
+
+Replay holds the service trace fixed to test the scheduler. In live trials each agent
+retains the response times of its own service. The invariance claim concerns changes
+to simulator throughput for a given service trace. It imposes no requirement that
+different agents share a latency distribution.
+
+\clearpage
+\section{Reconstructing deployment time}\label{sec:clock}
+
+\subsection{Events and prerequisites}
+
+Let an event denote a transition such as issuing a command, completing a control tick,
+making a frame available or invoking the model. On a realized execution, form a directed
+acyclic graph with origin \(o\). An edge \((u,v)\) means that \(v\) must occur at least
+\(w_{uv}\ge 0\) units after \(u\). A zero weight preserves the ordering constraint. We model any deliberate
+wait explicitly and let each event occur as soon as its prerequisites permit.
+For fixed predecessors and delays, this gives the
+max-plus recurrence \cite{baccelli1992}
+\begin{equation}
+ T(o)=0,\qquad T(v)=\max_{u\in\pred(v)}\{T(u)+w_{uv}\}.
+ \label{eq:clock}
+\end{equation}
+All events are reachable from the origin. Parallel activities share elapsed time.
+A join incurs exactly the delay of its latest prerequisite. If a policy resumes on the
+first eligible result, its selection rule determines the winner in deployment time.
+Only that result supplies the corresponding edge. A deterministic tie rule resolves
+simultaneous arrivals. These choices, controller outcomes and exposure indices are
+resolved as the episode proceeds.
+
+\begin{proposition}[Earliest schedule]\label{prop:minimal}
+For a finite realized graph with fixed nonnegative delays, \eqref{eq:clock} is the unique
+componentwise least feasible schedule. The timestamp of each event is the maximum
+total weight of any directed path from \(o\) to that event.
+\end{proposition}
+\begin{proof}
+Process the vertices in topological order. At \(v\), each incoming edge gives a lower
+bound. Their maximum satisfies every bound and any smaller value violates at least
+one. Induction from \(o\) gives componentwise minimality. Expanding the recurrence
+along the incoming edges gives the path representation.
+\end{proof}
+
+\subsection{Embedding a streamed response}
+
+Write \(B_j\) and \(L_j\) for the start and end of inference interval \(j\) on the deployment
+clock. From Assumption~\ref{a:service}, the active duration is \(\ell_j=e_j-d_j\). For
+a command \(i\) emitted in this interval the measured offset is \(a_i=g_i-d_j\).
+Require \(0\le a_i\le\ell_j\). Its issue time \(Q_i\) and the response end satisfy
+\begin{equation}
+ Q_i=B_j+a_i,\qquad L_j=B_j+\ell_j .
+ \label{eq:emit}
+\end{equation}
+The two events share a predecessor. The response can continue after \(Q_i\).
+For a deliberate harness gate with availability \(U_i\), use
+\(Q_i=\max(B_j+a_i,U_i)\) by \eqref{eq:clock}.
+
+Let \(R_i\) denote the time at which result \(i\) becomes available. For consecutive
+requests from one inference process, let \(W_{j+1}\) be the results required before
+it can resume. With no other prerequisites, \eqref{eq:clock} becomes
+\begin{equation}
+ B_1=0,\qquad
+ B_{j+1}=\max\!\left(\{L_j\}\cup\{R_i\mid i\in W_{j+1}\}\right).
+ \label{eq:resume}
+\end{equation}
+An empty wait set permits immediate continuation at \(L_j\). A harness that waits for
+every outstanding result yields the familiar blocking schedule. Independent inference
+processes each follow their own causal predecessors. No global round boundary is needed.
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,
+ v/.style={draw=Ink,rounded corners=1.6pt,text=Ink,fill=Ink!3,minimum height=16pt,inner xsep=6pt,font=\small},
+ a/.style={-{Stealth[length=4pt]},semithick,draw=Grey}]
+ \node[v] (B) at (0,0) {Dispatch \(B_j\)};
+ \node[v] (L) at (5.5,.51) {Response end \(L_j\)};
+ \node[v] (I) at (3.1,-.51) {Issue \(Q_i\)};
+ \node[v] (R) at (7.8,-.51) {Result \(R_i\)};
+ \node[v] (N) at (11.25,0) {Dispatch \(B_{j+1}\)};
+ \draw[a] (B.east) -- node[above,font=\footnotesize] {\(\ell_j\)} (L.west);
+ \draw[a] (B.east) -- node[below,font=\footnotesize] {\(a_i\)} (I.west);
+ \draw[a] (I.east) -- node[above,font=\sffamily\scriptsize,text=Sea] {device schedule} (R.west);
+ \draw[a] (L.east) -- (N.west);
+ \draw[a] (R.east) -- (N.west);
+\end{tikzpicture}
+\captionof{figure}{The next request waits for both paths. The command can precede response completion.}\label{fig:graph}
+\end{center}
+
+\clearpage
+\section{Device and computation semantics}\label{sec:devices}
+
+The profile determines \(R_i\) in \eqref{eq:resume}. A resource constraint on one device
+does not automatically constrain a call to a different device.
+
+\subsection{Computation and state queries}
+
+For a local computation with zero online cost, \(R_i=Q_i\). Thus, for any two such
+calls \(i,k\), \(Q_i\le Q_k\) implies \(R_i\le R_k\). Ties follow the issue sequence.
+This establishes FIFO delivery within that class. A later calculation may return before
+an earlier camera query or motion. For example, inverse kinematics may be computed
+immediately, but its input state must have been available at \(Q_i\).
+The same rule applies to a query for the elapsed deployment time.
+
+\subsection{Exclusive use of the robot}
+
+Let \(F\) be the physical release time of the previous motion on the same station,
+initially zero. For each motion that executes, in issue order, let \(A_i\) denote the first
+eligible controller boundary and \(P_i\) the actual physical release. With \(N_i\)
+elapsed control ticks,
+\begin{equation}
+ A_i=p\ceil{\frac{\max(Q_i,F)}{p}},\qquad P_i=A_i+N_i p,\qquad F\gets P_i .
+ \label{eq:motion}
+\end{equation}
+The controller determines \(N_i\) through physical evolution, including contact and
+protection. The scheduler starts a job at \(A_i\) and processes any intervening events.
+It learns \(P_i\) when the controller releases the resource. The next motion can then
+begin while the previous feedback image is still in transit. A coordinated dual-arm
+command occupies one station interval.
+
+\subsection{Exposure, latency and availability}
+
+Use integer nanoseconds. Given a camera rate \(f\) in hertz, sensor latency \(\lambda\)
+and maximum age \(b\ge\lambda\), define exposure and availability for frame \(k\ge0\) by
+\begin{equation}
+ X_k=\ceil{k\,10^9/f},\qquad V_k=X_k+\lambda .
+ \label{eq:camera}
+\end{equation}
+For an observation set the query time \(q=Q_i\) and the earliest allowed exposure
+\(l=0\). For motion feedback set \(q=l=P_i\). Define \(z=\max(l,q-b)\) and
+\(K=\{k\mid X_k\ge z,\ V_k\le q\}\). The sensor returns the newest eligible
+delivered frame. If none qualifies, it waits for the first admissible exposure.
+\begin{equation}
+ k^*=
+ \begin{cases}
+ \max K, & K\ne\varnothing,\\
+ \min\{k\mid X_k\ge z\}, & K=\varnothing,
+ \end{cases}
+ \qquad R_i=\max(q,V_{k^*}).
+ \label{eq:feedback}
+\end{equation}
+Pixels and robot state refer to the same physical sample at \(S(X_{k^*})\).
+A later host rendering time cannot change the sample index.
+
+For the Goal Image Bench profile, \(p=4\ms\), \(f=30\unit{Hz}\),
+\(\lambda=10\ms\) and \(b=100\ms\). At \(q=6\secT\) an ordinary query
+can immediately use the frame exposed at \(5.966666667\secT\). A motion ending
+at that same \(q\) requires the exposure at \(6\secT\), which becomes available at
+\(6.010\secT\). This prevents an agent from receiving a view taken
+before the end of motion as evidence of the completed action.
+
+Taken together, \eqref{eq:motion} and \eqref{eq:feedback} define two distinct
+dependencies. The next motion needs the actuator to be free at \(P_i\). A request
+that requires the image must wait until \(R_i\). Treating them as the same event can
+delay independent work or reveal a future observation.
+
+\clearpage
+\section{What is invariant across workers?}\label{sec:theory}
+
+We vary simulator speed and concurrency while fixing the target deployment.
+
+\begin{theorem}[Conditional invariance of deployment time]\label{thm:invariance}
+Suppose Assumptions~\ref{a:service}--\ref{a:isolation} hold. Couple the executions by using
+identical initial states, randomness, transition rules and tie order. Given identical
+delivered inputs, suppose the agent makes the same decisions and synchronization
+choices, with the same service durations and release offsets. Both executions then have
+identical committed event times, state histories and outcome~\eqref{eq:outcome}, regardless
+of the host time spent on the evaluator.
+\end{theorem}
+
+\begin{proof}
+Induct on the ordered prefix of committed events. At the origin the two systems have
+the same physical and agent state. Suppose their histories agree through the current
+prefix. For any inference released by that prefix, the same prerequisites give the same
+start time. A host delay \(c\) before dispatch translates
+\((d_j,g_i,e_j)\) to \((d_j+c,g_i+c,e_j+c)\).
+Both offsets in \eqref{eq:emit} are unchanged.
+
+The same controller state and pending commands determine the next physical tick and
+resource transitions. Equations~\eqref{eq:camera}--\eqref{eq:feedback} select the same
+exposure and delivery time. The same recorded synchronization rules determine which
+agent transitions are eligible. The next event, selected by time and the common tie
+order, is therefore identical. Its state transition and any newly enabled events agree.
+This proves the induction step without presupposing that the realized graphs agree.
+Finiteness through the deadline yields the same endpoint and history-dependent score.
+\end{proof}
+
+\noindent
+The theorem separates clock agreement from physical reproducibility. Replay fixes
+the decisions, yet two simulators could still diverge near a contact threshold.
+In a live trial a change in the rendered image can also change the next decision.
+
+\begin{corollary}[Sensitivity on a fixed graph]\label{cor:bound}
+Let \(\epsilon_{uv}\) bound the absolute change in weight of edge \((u,v)\).
+If the realized graph and selected device events stay fixed, then
+\begin{equation}
+ |T'(v)-T(v)|\le \max_{\pi:o\leadsto v}
+      \sum_{(u,k)\in\pi}\epsilon_{uk}.
+ \label{eq:error}
+\end{equation}
+\end{corollary}
+\begin{proof}
+Each path changes by at most the sum of its edge bounds. Taking the maximum path
+weight in either direction proves the claim by Proposition~\ref{prop:minimal}.
+\end{proof}
+\noindent
+On a long task, a small systematic error can accumulate along many sequential calls.
+The bound cannot be carried across a change of frame index or a different action.
+
+\subsection{When the timestamps are insufficient}
+
+\begin{proposition}[Ambiguity of transport time]\label{prop:ambiguity}
+Provider start and end times together with a transport timestamp need not identify
+deployment time for a queued command.
+\end{proposition}
+\begin{proof}
+Suppose dispatch is at 0 s, response completion at 4 s and the robot bridge accepts the
+command at 6 s. Two histories consistent with these records can have release markers
+at 1 s and 3 s. With a free arm and four seconds of motion, physical completion is at
+5 s and 7 s respectively. Only the first motion would finish by 6 s, yet a rule
+using only the shared timestamps must give the same answer for both.
+\end{proof}
+
+\noindent
+Certification therefore requires evidence of the release, a proof that its ambiguity
+is immaterial, or a restriction on the supported interaction model.
+
+\clearpage
+\section{Conservative execution on a simulation worker}\label{sec:execution}
+
+Suppose an arm begins a six-second motion at \(T=2\secT\). A fast simulator could
+compute the outcome before the model finishes issuing a camera query at \(T=4\secT\).
+To answer that query, the evaluator must still have access to the world during the
+motion. How far can it advance without ever having to undo a physical step?
+
+\subsection{The next safe event}
+
+We use conservative synchronization \cite{fujimoto1990}. The worker maintains one
+queue for agent events, controller ticks, exposures, deliveries, scheduled wakeups
+and the deadline. The queue always includes the next applicable device events.
+A motion enables successive control ticks, so its completion time can remain unknown.
+
+Each event \(v\) has a key \(\kappa(v)\) ordered first by deployment time, then by
+a deterministic order consistent with causality and source sequence. A due tick
+precedes an equal-time exposure. At the deadline, close the physical history before
+any equal-time delivery or submission. Process newly enabled events at the same
+timestamp before moving to a later time.
+
+A \emph{source} is a stream that can independently affect the episode, such as an
+inference process or a harness dispatch queue. For each source \(s\), maintain a
+certified lower bound \(b_s\) on the key of any event it may still supply before its
+next scheduled change of state. Include every such change in the queue. For the
+earliest pending event \(v\), the rule is
+\begin{equation}
+ \text{commit }v\quad\Longleftrightarrow\quad
+ \text{its prerequisites are resolved and }\ \kappa(v)<\min_s b_s .
+ \label{eq:frontier}
+\end{equation}
+The minimum over no sources is \(+\infty\). A bound given only as a time \(u\)
+certifies events strictly before \(u\). At equality the evaluator needs additional
+evidence about ordering. Recompute the bound after each transition.
+
+\begin{center}
+\begin{minipage}{0.98\linewidth}
+\hrule\vspace{4pt}
+\textbf{Algorithm 1.\enspace Conservative execution of a single episode}\par
+\vspace{2pt}\hrule\vspace{2pt}
+\small
+\begin{algorithmic}[1]
+\State Initialize the world, active sources, first device events and deadline.
+\While{the episode is open}
+  \State Ingest records, check identities and sequence continuity, and update certified bounds.
+  \State Reject any contradiction of a prior guarantee or of the admission order.
+  \State Let \(v\) be the event with the least pending key.
+  \If{\(v\) fails \eqref{eq:frontier}}
+    \State Await further evidence while leaving the world unchanged.
+  \Else
+    \State Commit \(v\) at \(T(v)\) and apply its transition.
+    \State Enqueue newly enabled events and register any newly active sources.
+    \State Deliver only results whose delivery event has committed.
+    \State Close on a valid submission or the deadline.
+  \EndIf
+\EndWhile
+\end{algorithmic}
+\vspace{2pt}\hrule
+\end{minipage}
+\end{center}
+
+\begin{proposition}[Safety of the committed history]\label{prop:safe}
+With valid bounds and complete source registration, Algorithm~1 commits a prefix
+of the schedule obtained with the full event history.
+\end{proposition}
+\begin{proof}
+Assume the prefixes agree. An event preceding \(v\) would already be pending,
+contradicting minimality, or still be unknown to the evaluator. An unknown external
+event is excluded by \eqref{eq:frontier}. An unknown derived event would need an
+earlier enabling transition, excluded by the same argument and causal order.
+Thus both schedules apply the same next transition. Induction gives the claim.
+\end{proof}
+
+\clearpage
+\section{What the harness must establish}\label{sec:evidence}
+
+A tool call can be waiting for a reply while the model continues to emit other
+commands. To advance through that wait, the evaluator needs evidence about the
+\emph{source of future commands}. We specify the meaning of this evidence below.
+An adapter may derive a fact from an enforced execution rule or report it explicitly.
+
+\subsection{Ordered records and optional progress}
+
+Give each source \(s\) an execution interval identifier \(r\) and consecutive sequence
+numbers \(n\). Register the source before it can issue a command. An event record
+carries its occurrence time, identity and prerequisites. Translate its occurrence time
+using \eqref{eq:emit} and any intentional gates. The evaluator can receive records
+out of order, but it defers a claim covering record \(n\) until all records through
+\(n\) have arrived and their timing is resolved.
+
+\term{Ordered calls}Under Assumption~\ref{a:order}, admitting a call rules out an
+earlier unreported call on that ordered channel. The call establishes no such bound
+for an independent channel. In the example below the ordered channel covers
+all external events for that source.
+
+\term{Optional progress}A proposed record \(\texttt{PROGRESS}(s,r,n,u)\) certifies that all
+events of this source with deployment time strictly below \(u\) are covered by
+the prefix through \(n\). For example, a measured point \(h\) in an uninterrupted
+inference interval \(j\) can give
+\begin{equation}
+ u=B_j+(h-d_j), \qquad d_j\le h\le e_j ,
+ \label{eq:progress}
+\end{equation}
+provided that the source has accounted for every earlier output, including queued
+commands. An ordered producer can publish this record after flushing its prefix.
+A token timestamp, an idle socket or a periodic heartbeat alone cannot establish
+completeness. A delayed record from an earlier interval cannot advance a new one.
+
+\term{Interval completion}A response end fixes \(L_j\). To close its output stream,
+account for all of its calls, including those still in transit. A final sequence
+number or a complete call list can establish this condition. Pending dispatches
+must remain in the queue or under a registered source. A new inference can begin
+at \(L_j\) if its prerequisites permit.
+
+\subsection{Blocking and resumption}
+
+A \(\texttt{WAIT}(s,r,n,W)\) record closes the source's preceding output prefix and
+guarantees that the source can issue no further events until a registered wake
+condition \(W\) holds. The condition may require one named result, all results in a
+set, or the first eligible result. Include any independent timer or cancellation
+path that can wake the source. A pending tool, an idle provider connection and the
+receipt of a response end each leave this guarantee undecided.
+
+Once the wait takes effect, suspend that source's constraint by setting
+\(b_s=+\infty\). Keep all other bounds. Check \(W\) at entry and on each relevant transition.
+When it holds, register the source again at the wake event before advancing
+further. For a wait on all required results, \eqref{eq:resume} gives the restart
+time. An implementation can enforce the same contract if it owns the dispatch
+path, knows all pending work and controls resumption under the declared policy.
+
+\term{Liveness}Without optional progress, wait for an ordered event, a complete
+interval or a certified wait. A producer that needs a tool result to close its interval
+must expose that dependency first. Otherwise both sides can wait indefinitely.
+If the evidence cannot be obtained, report an unresolved attempt. A host watchdog
+can end an attempt without consuming deployment time or assigning a task score.
+
+\clearpage
+\section{An asynchronous execution}\label{sec:async}
+
+Consider one source that starts inference at 0 s, issues motion \(A\) at 2 s,
+queries the camera at 4 s and queues motion \(B\) at 5 s. Its response ends at
+7 s. The arm is initially free. Motion \(A\) lasts six seconds, and \(B\) lasts
+four. The harness requires the feedback from \(A\) to resume. The baseline uses only ordered calls, a complete response
+and a certified wait. This example assumes a harness with those capabilities.
+
+\begin{center}
+\small\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}P{0.31\linewidth}Y@{}}
+\toprule
+\textbf{Evidence available} & \textbf{Conservative execution}\\
+\midrule
+Ordered issue of \(A\) at 2 s &
+Start \(A\) at 2 s. Its end will be determined by controller ticks.\\
+No further evidence yet &
+Leave the world at 2 s. The host may continue receiving the model response.\\
+Ordered query at 4 s &
+Answer from the latest eligible exposure, at \(3.966666667\secT\). The arm is moving.\\
+Ordered issue of \(B\) at 5 s &
+Queue \(B\). The station is still occupied by \(A\).\\
+Complete prefix at 7 s and \(\texttt{WAIT}\) for \(A\)'s feedback &
+Advance to the release of \(A\) at 8 s. Start \(B\) on that boundary.
+Deliver \(A\)'s feedback at 8.010 s and reactivate the source.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+At 8 s the exposure includes the last tick of \(A\). The first full tick of \(B\)
+completes at 8.004 s. Hence the camera can deliver the end state of \(A\) even
+though \(B\) is already moving when the result arrives. The source resumes at
+\(\max(7,8.010)=8.010\secT\). Advancing directly to the expected end of \(B\)
+would miss the opportunity for the resumed agent to act during that motion.
+
+\subsection{Two variations}
+
+\term{Delayed evidence}Suppose the camera query is record 2 and a progress
+message certifying \(T<5\secT\) through record 2 arrives first. The missing
+sequence number prevents the worker from using the new bound. Once the query
+arrives, insert it at 4 s before applying the bound. With no progress messages,
+the worker can compute the same physical prefix when the ordered calls arrive.
+
+\term{Concurrent sources}Suppose two active sources certify times below 7 s and
+5 s respectively. A third source is waiting for a result due at 4.5 s. Equation
+\eqref{eq:frontier} permits the delivery at 4.5 s. The worker immediately reinstates
+the third source's constraint. It must account for a possible action at 4.6 s
+before advancing to 5 s, even though the other sources have certified that far.
+
+\begin{corollary}[Optional progress preserves the result]\label{cor:progress}
+For fixed service and inputs, adding valid progress records to a completing
+conservative execution leaves its committed event sequence and score unchanged.
+\end{corollary}
+\begin{proof}
+Progress records only refine bounds. They add no event to \eqref{eq:clock}.
+By Proposition~\ref{prop:safe}, both executions select the same next event whenever
+they commit. Completion gives the same terminal prefix.
+\end{proof}
+
+\noindent
+\term{Baseline and extension}The first version implements no periodic progress
+messages. In the example, the 4 s query permits the worker to compute the
+intervening ticks and deliver the requested frame. A future adapter could certify
+\(T<3.5\secT\) after the first call. This would let the worker process 374 ticks
+from 2.004 s through 3.496 s while inference continues. The tick at 3.5 s would
+still await further evidence. Both schedules use the same device laws and delivery
+times. Neither requires speculative physics, checkpoints or a renderer reset.
+
+\clearpage
+\section{Protocol instantiation and cost accounting}\label{sec:account}
+
+\subsection{A serial specialization}
+
+In Goal Image Bench, protocol \texttt{gib.deployment.v2} at revision
+\texttt{038742f} instantiates a restricted schedule. Each response has a serial chain
+of tools. A new request waits for the response and the entire chain. This restriction
+makes it possible to describe the exact computation of existing scores within the
+general model.
+
+For one request, suppress its index \(j\). The protocol records a send timestamp
+\(m_i\) at the robot bridge for each tool. Under its dispatch convention, the offset
+is bounded by the response length. For chain costs \(c_i\) with \(f_0=0\), the
+relative start \(s_i\), result time \(f_i\) and total elapsed increment are
+\begin{align}
+ \widehat a_i &= \min(m_i,e)-d, &
+ s_i &= \max(\widehat a_i,f_{i-1}), &
+ f_i &= s_i+c_i, \label{eq:serial}\\
+ \Delta T &= \max(e-d,f_n). \label{eq:serialjoin}
+\end{align}
+Here \(n\) counts the operations in the chain. For a device call, \(c_i\) includes grid
+alignment, physical service and any sensor wait. A permitted native operation uses
+its measured duration. For \(n=0\) only the response duration remains. We truncate
+the realized branches at the episode cutoff. The send convention
+agrees with \eqref{eq:emit} when the marker represents the same release, or when the
+preceding cost masks the difference. Proposition~\ref{prop:ambiguity} explains why
+it cannot certify arbitrary queued emission times. Independent resource schedules and
+selective feedback waits require their own timing evidence.
+
+The physical profile uses two \(2\ms\) drive updates per control tick. The cited
+revision used speculative execution with rollback \cite{jefferson1985}. After a
+discarded exposure it restored physics and rebuilt the rendering history. Removing
+that optimization preserves the serial tool policy in \eqref{eq:serial}. Extending
+it to asynchronous sources requires the evidence in Section~\ref{sec:evidence}.
+
+\subsection{Reference cost of analysis scripts}
+
+To bound the computation hidden by the zero-cost assumption, archive every executed
+script and its inputs, including failed executions. Replay the complete sequence three
+times on a designated reference host using two logical CPUs and single-threaded
+numerical libraries. If \(c^{(r)}_i\) is script \(i\)'s measured duration in round \(r\),
+define the total per round and select the first round \(r^*\) attaining the median,
+\begin{equation}
+ C_r=\sum_i c^{(r)}_i,\qquad C=\operatorname{median}(C_1,C_2,C_3),\qquad
+ r^*=\min\{r:C_r=C\}.
+ \label{eq:budget}
+\end{equation}
+The inclusive budget is \(C\le 0.02D\). A 1,200 s task allows 24 s of
+computation, including any work overlapped with inference. Retaining a single round
+preserves the joint costs of the scripts.
+
+For a supplementary duration \(T_{\mathrm{ref}}\), freeze the realized graph through
+\(\tau\), including its device intervals and choices at joins. Replace each zero-cost
+script edge once with its duration from round \(r^*\). Every path gains between zero
+and \(C\), so Proposition~\ref{prop:minimal} gives
+\begin{equation}
+ 0\le T_{\mathrm{ref}}-\tau\le C .
+ \label{eq:repricing}
+\end{equation}
+This accounting exercise leaves the physical history and score unchanged.
+The supplementary duration can exceed the deadline.
+
+For instance, let a script begin 2.8 s into a 3 s response, with both results required
+to continue. A measured 0.5 s of script work moves the join to 3.3 s. The full 0.5 s
+counts toward the budget, while only 0.3 s increases the elapsed time.
+
+\clearpage
+\section{Cross-device evaluation at scale}\label{sec:scale}
+
+Each episode has its own time origin, event queue and physical state. Concurrency
+changes how often a worker gets to compute a transition. The deployment scheduler
+orders events locally, so there is no global barrier between episodes. A coordinator
+measures throughput as completed episodes divided by the batch's elapsed host time.
+The per-episode outcome in \eqref{eq:outcome} is reported separately.
+
+\subsection{A paired calculation}
+
+Return to Figure~\ref{fig:overlap}, now including the sensor delay. Suppose two workers
+take different amounts of time to make the feedback available to the harness. The
+table gives a numerical example in seconds with the same inference durations
+and release offsets on both workers.
+
+\begin{center}
+\small\renewcommand{\arraystretch}{1.06}
+\begin{tabularx}{0.98\linewidth}{@{}Yrrr@{}}
+\toprule
+\textbf{Event} & \textbf{Host A} & \textbf{Host B} & \textbf{Deployment}\\
+\midrule
+First model dispatch & 0.000 & 0.000 & 0.000\\
+Motion issued & 2.000 & 2.000 & 2.000\\
+First response complete & 5.000 & 5.000 & 5.000\\
+Feedback delivered and next inference begins & 7.500 & 44.000 & 6.010\\
+Final submission & 10.500 & 47.000 & 9.010\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+The motion occupies \(1{,}000\) ticks and ends at \(6\secT\). Its first admissible
+frame is available at \(6.010\secT\). Equation~\eqref{eq:resume} gives
+\(B_2=\max(5,6.010)=6.010\secT\). The second service interval measures three
+seconds on either worker. Both executions submit at \(9.010\secT\) under a
+10 s budget, even though neither worker finishes in ten host seconds.
+
+\subsection{Experimental controls and reportable outcomes}
+
+\term{Paired replay}Fix the initial state, model events, commands, release offsets,
+wait policy and target device profile. Run the same trace across worker types and
+concurrency levels. Match events by identity and report the maximum absolute
+difference in deployment timestamps. A missing event is a mismatch. Compare ticks,
+exposure indices, state trajectories, visual inputs and scores separately, stating
+numerical and image tolerances in advance.
+
+\term{Live evaluation}Record model and harness versions, provider tier, inference
+concurrency, task revision, camera settings and permissions. Balance the assignment
+of simulator workers across agents. Retain the measured latency of each official API.
+Report progress at the cutoff, completion time, success frequency and counts of invalid
+or unresolved episodes. Report missing evidence and infrastructure failures separately
+to keep worker reliability distinct from task difficulty.
+
+The operational claim is conditional. More workers can increase the number of trials
+without giving a robot extra time or earlier information, provided that the experiment
+preserves the model service, the target dynamics and the causal interfaces.
+
+\begingroup
+\small
+\setlength{\parskip}{0pt}
+\renewcommand{\refname}{References}
+\begin{thebibliography}{4}
+\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\bibitem{lamport1978} L. Lamport.
+\href{https://doi.org/10.1145/359545.359563}{Time, clocks, and the ordering of events in a distributed system}.
+\emph{Communications of the ACM}, 21(7), 558--565, 1978.
+\bibitem{baccelli1992} F. Baccelli, G. Cohen, G. J. Olsder and J.-P. Quadrat.
+\href{https://www.rocq.inria.fr/metalau/cohen/SED/book-online.html}{\emph{Synchronization and Linearity: An Algebra for Discrete Event Systems}}.
+Wiley, 1992.
+\bibitem{fujimoto1990} R. M. Fujimoto.
+\href{https://doi.org/10.1145/84537.84545}{Parallel discrete event simulation}.
+\emph{Communications of the ACM}, 33(10), 30--53, 1990.
+\bibitem{jefferson1985} D. R. Jefferson.
+\href{https://doi.org/10.1145/3916.3988}{Virtual time}.
+\emph{ACM Transactions on Programming Languages and Systems}, 7(3), 404--425, 1985.
+\end{thebibliography}
+\endgroup
+
+\end{document}

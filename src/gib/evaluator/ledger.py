@@ -32,20 +32,8 @@ def finalize(run, wall_ns):
         trace / "interface.json",
         {k: invocation[k] for k in ("task", "goals", "tools", "robot", "instruction")},
     )
+    legacy = {}
     counters = dict(
-        host_session_ns=wall_ns,
-        windows=0,
-        kept=0,
-        dropped=0,
-        rollbacks=0,
-        barriers=0,
-        discarded_ticks=0,
-        checkpoint_ns=0,
-        restore_ns=0,
-        render_rebuild_ns=0,
-        peak_state_bytes=0,
-        peak_window_rgb_bytes=0,
-        peak_encoded_bytes=0,
         protections=0,
         committed_physics_ns=0,
         committed_render_ns=0,
@@ -57,22 +45,38 @@ def finalize(run, wall_ns):
                 continue
             kind, data = row["event"], row.get("data", {})
             if kind == "lookahead.commit":
-                counters["windows"] += 1
+                # Older recordings have private work counters. New runs never emit this event.
+                if not legacy:
+                    legacy = dict(
+                        windows=0,
+                        kept=0,
+                        dropped=0,
+                        rollbacks=0,
+                        barriers=0,
+                        discarded_ticks=0,
+                        checkpoint_ns=0,
+                        restore_ns=0,
+                        render_rebuild_ns=0,
+                        peak_state_bytes=0,
+                        peak_window_rgb_bytes=0,
+                        peak_encoded_bytes=0,
+                    )
+                legacy["windows"] += 1
                 for stat in ("discarded_ticks", "checkpoint_ns", "restore_ns", "render_rebuild_ns"):
-                    counters[stat] += data[stat]
+                    legacy[stat] += data[stat]
                 for stat, key in (
                     ("kept", "frames"),
                     ("dropped", "dropped"),
                     ("rollbacks", "rollback"),
                     ("barriers", "safety_barrier"),
                 ):
-                    counters[stat] += data[key]
+                    legacy[stat] += data[key]
                 for stat, key in (
                     ("peak_state_bytes", "state_bytes"),
                     ("peak_window_rgb_bytes", "rgb_bytes"),
                     ("peak_encoded_bytes", "encoded_bytes"),
                 ):
-                    counters[stat] = max(counters[stat], data[key])
+                    legacy[stat] = max(legacy[stat], data[key])
             elif kind.startswith(("motion.", "safety.")):
                 at_ns = row["tick"] * (10**9 // CONTROL_HZ)
                 if kind == "safety.trigger":
@@ -104,7 +108,7 @@ def finalize(run, wall_ns):
                 counters["committed_encode_ns"] += h["stage_end_ns"] - h["stage_start_ns"]
             for key in ("render", "encode"):
                 counters[f"committed_{key}_ns"] += h[key + "_end_ns"] - h[key + "_start_ns"]
-    write_json(run / "performance.json", counters)
+    write_json(run / "performance.json", dict(host_session_ns=wall_ns, **legacy, **counters))
 
 
 def compare_replay(run, out):

@@ -22,7 +22,7 @@ class Session:
         from simple_rua.agents.evaluation import Evaluation
 
         harness = HARNESSES[self.agent](run, self.model, self.effort, stack=stack)
-        return Evaluation(harness, fast=self.fast)
+        return Evaluation(harness, fast=self.fast, adapter_v1=True)
 
     def flags(self):
         args = ["--agent", self.agent, "--model", self.model]
@@ -50,6 +50,8 @@ def check_invocation(meta, launch, permission):
         raise ValueError("Incomplete or invalid model telemetry")
     if any(r["effort"] != effort or r["model"] != model for r in receipts):
         raise ValueError("Model or effort does not match the actual request")
+    if any("version_cli" in r and r["version_cli"] != meta["version_cli"] for r in receipts):
+        raise ValueError("CLI version changed between launch and the native request")
     if meta["fast"] and (
         not harness.fast_tier or any(r["tier"] not in ("fast", "priority") for r in receipts)
     ):
@@ -60,7 +62,7 @@ def check_invocation(meta, launch, permission):
 def options(parser):
     from simple_rua.agents import HARNESSES
 
-    available = tuple(name for name, cls in HARNESSES.items() if cls.audited)
+    available = tuple(name for name, cls in HARNESSES.items() if cls.audited and cls.adapter_v1)
     parser.add_argument(
         "--profile", choices=PROFILES, help="Astra-6.3 High x Codex (default) or Opus-5.6 High x Claude Code"
     )

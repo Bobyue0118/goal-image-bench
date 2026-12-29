@@ -31,13 +31,14 @@ For an earlier stage, use a label such as **Goal 1 (intermediate)** and explain 
 
 ![Goal 1](https://raw.githubusercontent.com/OWNER/REPO/SHA/tasks/TASK/images/LABEL.png)
 
-**Selected model rollout · Final frame** — <!-- Give the unrounded score below 0.4, time and what remained incomplete. -->
+**Selected model rollout · Final frame** — <!-- Give the unrounded score, elapsed time and what the robot accomplished. -->
 
 ![Selected rollout final frame](https://raw.githubusercontent.com/OWNER/REPO/SHA/tasks/TASK/assets/rollout-final.png)
 
 ## Evaluation
 
-<!-- Copy the model label and all three scores from submission.json. -->
+<!-- One valid model run is enough. We welcome any score from 0 to 1.
+Copy the model label and all three scores from submission.json. -->
 - **Model** — <!-- Astra-6.3 High x Codex or Opus-5.6 High x Claude Code -->
 - **Evaluated commit** — <!-- Link the exact Git commit. -->
 - **Changes since the selected evaluation** — <!-- Summarize any changes or write "None". -->
@@ -86,7 +87,7 @@ For initial state stability, describe how objects that could tip, slide or roll 
 - [ ] **Feasibility** — The selected robot could reasonably perform the task on a real tabletop.
 - [ ] **Reference solution** — My solution scored **1.0 in two independent runs** within the deadline using only public robot actions.
 - [ ] **Scoring quality** — My scorer awards meaningful partial credit, handles equivalent solutions and rejects a plausible incorrect outcome I tested.
-- [ ] **Model difficulty** — I completed one validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code**. Its unrounded progress was **below 0.4**. [Check current model support](#model-evaluation).
+- [ ] **Model evaluation** — I completed one validated run with **Astra-6.3 High x Codex** or **Opus-5.6 High x Claude Code** and reported its unrounded progress score in this PR.
 - [ ] **Required files and images** — The task folder is at most 25 MiB and includes the code, assets, receipt and review frame. The scene reproduces the initial PNG and every goal PNG.
 - [ ] **Asset provenance** — I documented asset sources and redistribution permissions, and explained any custom Newton patch.
 - [ ] **Submission check** — `gib check tasks/my_task --submission` passed for the revision in this PR.
