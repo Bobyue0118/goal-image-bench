@@ -1,0 +1,12 @@
+[task]
+id = "rainbow_rattle"
+name = "Fit the colored rods and close a wooden rolling rattle"
+version = "2.2.9"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["rattle", "open_intermediate"]
+
+[submission]
+evaluation = "261228-215105-rainbow_rattle-eval-codex-3892c7d0ffb4"
