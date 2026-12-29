@@ -55,10 +55,19 @@ class Transcript:
         if {t["name"] for t in body.get("tools", ())} != allowed:
             raise ClaudeError("Unexpected Claude tool surface")
         if self.expected_results is not None:
-            # The previous response must have resumed on every result, in dispatch order.
-            results = tuple(p["tool_use_id"] for p in body["messages"][-1]["content"]
+            # Claude Code can append a system reminder after the result batch.
+            # Never search past another user or assistant turn for an old receipt.
+            messages = reversed(body["messages"])
+            for message in messages:
+                if message.get("role") != "system":
+                    break
+                if not all(isinstance(p, dict) and p.get("type") == "text" for p in message["content"]):
+                    raise ClaudeError("Unexpected Claude system content")
+            else:
+                raise ClaudeError("Unexplained Claude request or missing tool results")
+            results = tuple(p["tool_use_id"] for p in message["content"]
                             if isinstance(p, dict) and p["type"] == "tool_result")
-            if not self.expected_results or results != self.expected_results:
+            if message.get("role") != "user" or not self.expected_results or results != self.expected_results:
                 raise ClaudeError("Unexplained Claude request or missing tool results")
         self.attempt += 1
         return Stream(self, f"claude-{self.attempt}")

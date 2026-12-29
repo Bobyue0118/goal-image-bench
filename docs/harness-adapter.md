@@ -128,6 +128,10 @@ The Codex, DeepSeek and Antigravity launchers allow 1,800 host seconds for a rob
 
 Claude Code periodically emits a `tool_progress` heartbeat while waiting. Its parent ID and tool name must match a pending top-level call. A heartbeat neither releases that call nor advances the clock. A separate agent's events still invalidate the recording.
 
+The next Claude request must contain the complete, ordered batch of tool results. The client can append text-only system reminders after that batch. Check the most recent non-system message and require the user role. Never match a result across an intervening user or assistant message.
+
+An argument error returned by the robot MCP server is a completed call. The server reports the rejected input under its original RPC identity before returning the native validation error. The call occupies its position in the stream and uses no actuator, camera or script time. A corrected request gets a new identity. A missing RPC or broken connection cannot stand in for a rejection.
+
 ## 6. Conformance
 
 Use isolated CLI homes, synthetic streaming services and a local MCP tool. Test normal submission, two identical calls with distinct identities, delayed evidence, end-of-body delay independent of response markers, unavailable tool results, first-result delays, abnormal termination and incomplete output. Exercise the modes actually advertised. Verify the tool list and end can reach the evaluator before any result they would otherwise block. Compare measured dispatch and restart order with the declared conditions. Verify failures cannot produce an accepted score. Keep native permissions, image delivery, model selection and usage checks intact. Identify any unverified provider or version in the integration notes.

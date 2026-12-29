@@ -70,6 +70,11 @@ def cost(row):
     return duration, busy
 
 
+def executed_script(call):
+    """A rejected argument list completes a tool call without starting a script."""
+    return call.get("tool") == "run" and not call.get("rejected")
+
+
 def schedule(groups, rows, scripts=None, *, limit):
     """Rebuild the original graph or reprice its executed scripts, without changing the cut."""
     if not groups or type(limit) is not int or limit <= 0:
@@ -79,7 +84,7 @@ def schedule(groups, rows, scripts=None, *, limit):
         raise MissingEvidence("Repeated cost record")
     if scripts is not None:
         # A response may have crossed the original deadline. Reprice only its admitted prefix.
-        if set(scripts) != {c["id"] for g in groups for c in g["calls"] if c["tool"] == "run"}:
+        if set(scripts) != {c["id"] for g in groups for c in g["calls"] if executed_script(c)}:
             raise MissingEvidence("Script cost coverage differs from the executed prefix")
         prefix = {}
         original, _ = _schedule(groups, by_id, None, limit, prefix)
@@ -160,7 +165,7 @@ def _schedule(groups, by_id, scripts, limit, bases):
             if call["tool"] == "run":
                 if duration or busy is not None:
                     raise MissingEvidence("A script changed the online clock")
-                if scripts is not None:
+                if scripts is not None and executed_script(call):
                     duration = ns(scripts[key])
             results[key] = service + duration
             finish = max(finish, results[key])

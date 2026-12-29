@@ -137,6 +137,9 @@ class Execution:
         try:
             if tool not in self.bridge.allowed:
                 raise MissingEvidence(f"Prohibited robot tool {tool!r}")
+            if packet.sender.get("invalid_arguments"):
+                self.finish(work, dict(error="Invalid MCP arguments"))
+                return
             if tool == "observe":
                 self.camera(work)
                 return
