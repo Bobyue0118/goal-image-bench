@@ -128,6 +128,10 @@ The Codex, DeepSeek and Antigravity launchers allow 1,800 host seconds for a rob
 
 Claude Code periodically emits a `tool_progress` heartbeat while waiting. Its parent ID and tool name must match a pending top-level call. A heartbeat neither releases that call nor advances the clock. A separate agent's events still invalidate the recording.
 
+Claude Code timestamps a tool result when it creates the native user message. A large image can still be passing through stdout when Claude sends the next RPC. Map the native UTC timestamp to the host's monotonic clock by bracketing a wall-clock read with two monotonic readings. Check the mapping again on every receipt.
+
+The CLI reports a millisecond tick $t$. Intersect $[t,t+1\,\mathrm{ms})$ with the interval from the matching RPC return through completion of the stdout read. Use the earliest possible instant in that intersection. This convention can overstate the dependent delay by less than one millisecond per receipt. A missing timestamp, an empty intersection, a clock step or a dependent send before that instant invalidates the run. The next send never changes the chosen time.
+
 The next Claude request must contain the complete, ordered batch of tool results. The client can append text-only system reminders after that batch. Check the most recent non-system message and require the user role. Never match a result across an intervening user or assistant message.
 
 An argument error returned by the robot MCP server is a completed call. The server reports the rejected input under its original RPC identity before returning the native validation error. The call occupies its position in the stream and uses no actuator, camera or script time. A corrected request gets a new identity. A missing RPC or broken connection cannot stand in for a rejection.
@@ -143,7 +147,7 @@ The versions below were exercised against local provider fixtures. A fixture che
 | CLI and version | Dispatch | Evidence and limits |
 |---|---|---|
 | Codex 0.180.0 | Streaming, serial direct MCP | Native OTLP request and consumption spans, trace-safe tool markers and `callId`. An SSE or WebSocket attempt must be identifiable. A warm-up with unaccounted model usage or an inseparable retry fails. |
-| Claude Code 2.1.358 | Streaming, serial robot calls | Messages SSE at a private relay, native `claudecode/toolUseId` and tool-result envelopes. The client waits for the body end. The reader timestamps result visibility and rejects an inversion with a later send. |
+| Claude Code 2.1.358 | Streaming, serial robot calls | Messages SSE at a private relay, native `claudecode/toolUseId` and timestamped tool-result envelopes. The client waits for the body end. |
 | Antigravity CLI 1.6.1 and 1.6.5 | Serial after end | Gemini API stream through HTTP body completion, pre/post tool hooks and MCP progress tokens. `AGY_USE_LOGIN=1` lacks per-attempt evidence and fails before evaluation. |
 | DeepSeek Harness 0.3.0-rc.3 | Serial after end | Headless Messages provider. Native attempt, tool context, MCP and result probes. |
 | Kimi Code 2.11.1 | Serial after end | Moonshot npm CLI, native attempt and decoder boundaries, MCP context and usage checks. Default effort only. |
