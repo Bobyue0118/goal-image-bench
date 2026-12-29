@@ -1,0 +1,9 @@
+[task]
+id = "spice_caddy"
+name = "Assemble a wooden spice caddy"
+version = "0.4.0"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["assembled"]
