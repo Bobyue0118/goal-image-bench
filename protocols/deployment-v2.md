@@ -22,11 +22,11 @@ The shared SimpleRUA scheduler inherits the AsPictured clock. Each evaluation ha
 
 A request has a response interval and a serial sequence of tools. A streamed command keeps its original send offset if it precedes response completion. A later send is aligned to the end of that response. The next request waits for both branches. The driver waits for response telemetry when necessary and rejects inconsistent timestamps. Delayed telemetry and host stalls do not become extra action time. A control tick completes before an equal-time exposure. The deadline takes precedence at equality.
 
-Cameras expose at 30 Hz. A frame is available after 10 ms and can be at most 100 ms old at request time. Motion feedback cannot show a frame taken before the end of that motion. The action and state ledger ends at submission or the task deadline. Live evaluations on both official stations support tentative simulation at up to 0.95× within an 8 s window. The window pauses at 32 MiB of encoded packets or 128 MiB of estimated private snapshot and sample data. RGB delivery and encoder queues have independent slot limits. A call commits only the valid prefix. A predicted protection event stops speculation before the event can be published. The confirmed simulation determines whether protection occurs.
+Cameras expose at 30 Hz. A frame is available after 10 ms and can be at most 100 ms old at request time. Motion feedback cannot show a frame taken before the end of that motion. The action and state ledger ends at submission or the task deadline.
 
-Only a cut that invalidates rendered exposures resets RTX and starts a new video prediction chain. Replay ray-tracing history from valid scene samples. Reference actions and frozen requests always run serially.
+Live evaluations, references and replays use the same forward-only driver. While the next tool time is unknown, the worker waits. Once the decision source establishes the next boundary, the driver computes the intervening control ticks and camera exposures in order. It renders each confirmed sample once and queues it for video encoding. Time spent computing those ticks or waiting for evidence on the host does not change their deployment timestamps.
 
-Live evaluations use lookahead by default with stock Newton physics. Every task with a physics patch defaults to serial execution, even when it declares restoration support. Enabling lookahead on a patch requires both `gib eval --lookahead` and a validated [restoration implementation](../docs/architecture.md#optional-idle-restoration-for-flexible-solvers). Use `--no-lookahead` to force serial scheduling.
+The model and its official API service are evaluated together. Measured service and network latency count, including time to the first executable tool call. Simulator throughput affects the host duration of the run. The serial tool policy above still applies to every station and Newton patch.
 
 ## Audit and eligibility
 

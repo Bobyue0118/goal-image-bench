@@ -29,8 +29,6 @@ def waypoints(size):
 
 
 class Embodiment(ABC):
-    rewindable = False
-
     @property
     @abstractmethod
     def tools(self): ...

@@ -564,7 +564,7 @@ class Admission(unittest.TestCase):
             out = self.run.parent / f"{cmd}-{warning.name}"
             out.mkdir()
             args = SimpleNamespace(
-                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
+                cmd=cmd, git_commit=self.sha, verification=self.run, session=session
             )
             with (
                 self.subTest(cmd=cmd, warning=warning),

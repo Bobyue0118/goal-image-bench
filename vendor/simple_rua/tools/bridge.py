@@ -233,8 +233,6 @@ class Bridge:
                     if receipt:
                         received_ns = int(self.rfile.readline(32))
                         bridge.log("tool.received", **sender, received_ns=received_ns)
-                    if bridge.driver:
-                        bridge.driver.released()
                 except (BrokenPipeError, ConnectionResetError):
                     bridge.log("tool.disconnected", tool=tool)
 

@@ -58,7 +58,6 @@ def run_episode(run, p, entry, *, requests=None, live=None):
     from gib.evaluator.audit import audit, reconstruct
     from gib.evaluator.episode import Driver, Episode
     from gib.evaluator.ledger import finalize
-    from gib.runtime.session import serial_reason
 
     t = p.task
     if t.digest() != p.digest:
@@ -74,8 +73,6 @@ def run_episode(run, p, entry, *, requests=None, live=None):
 
         save_images(env.spec, run / "obs", keys=("goal",))
         harness = evidence = model = effort = None
-        reason = serial_reason(env.embodiment, t, live)
-        lookahead = reason is None
         if live is not None:
             prepare_sandbox(run, env.spec.robot["camera"])
             evidence = live.session.start(run, stack)
@@ -88,11 +85,8 @@ def run_episode(run, p, entry, *, requests=None, live=None):
                 prepare_sandbox(run, env.spec.robot["camera"])
             write_json(trace / "input.json", dict(schema=FORMAT, requests=requests))
         source = Decisions(limit_ns=limit, evidence=evidence, frozen=requests)
-        driver = Driver(env, source, lookahead=lookahead)
-        write_json(
-            run / "entry.json",
-            dict(entry, agent=agent, model=model, effort=effort, lookahead=lookahead, serial_reason=reason),
-        )
+        driver = Driver(env, source)
+        write_json(run / "entry.json", dict(entry, agent=agent, model=model, effort=effort))
         started = time.monotonic_ns()
         try:
             result = supervise(run, env, agent, policy, model, effort, stack, harness=harness, driver=driver)

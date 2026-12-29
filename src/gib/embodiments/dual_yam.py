@@ -17,7 +17,6 @@ class ArmIK(PoseIK):
 
 
 class DualYam(Embodiment):
-    rewindable = True
     tools = {
         "move_j": ToolSpec(
             waypoints(14),
