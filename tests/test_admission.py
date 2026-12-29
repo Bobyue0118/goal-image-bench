@@ -359,6 +359,86 @@ class Admission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "task_sha256"):
             check_evaluation(task, receipt)
 
+    def test_contact_overflow_blocks_verify_and_eval(self):
+        from contextlib import chdir, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        import mujoco
+        import numpy as np
+        from simple_rua.tools.bridge import Bridge
+
+        from gib.evaluator import flow
+        from gib.runtime.dynamics import Dynamics, InvalidPhysics
+
+        # Force a real native constraint allocation failure on the first substep.
+        boxes = "".join(
+            f'<body pos="{i} 0 1"><freejoint/><geom type="box" size=".3 .3 .3" condim="6"/></body>'
+            for i in range(8)
+        )
+        model = mujoco.MjModel.from_xml_string(
+            '<mujoco><size memory="128K"/><option cone="elliptic" jacobian="dense"/>'
+            f'<worldbody><geom type="plane" size="1 1 .1"/>{boxes}</worldbody></mujoco>'
+        )
+
+        def supervise(run, *args, driver, **kwargs):
+            data = mujoco.MjData(model)
+            data.time = 1.25
+            data.qpos[2::7] = 0.295
+            if warning == mujoco.mjtWarning.mjWARN_BADQACC:
+                # On auto-reset only BADQACC survives the preceding constraint overflow.
+                data.qfrc_applied[0] = 1e20
+            solver = SimpleNamespace(mj_data=data, step=lambda *_: mujoco.mj_step(model, data))
+            sim = SimpleNamespace(solver=solver, solver_substeps=2, a=None, b=None, control=None)
+            driver.runtime = SimpleNamespace(
+                lock=nullcontext(), tick=0, step=1, submit=lambda *_: {}, advance=lambda: Dynamics.step(sim)
+            )
+            driver.frame = 1  # The first motion starts after the initial exposure.
+            driver.source = Mock()
+            driver.source.before.return_value = 0
+            driver.bridge = Bridge(run, driver, Mock(), shell=False, driver=driver)
+            with patch.object(driver.runtime, "submit", side_effect=RuntimeError("bad action")):
+                self.assertEqual(driver.bridge.call("gripper", {"width": 0.04}), {"error": "bad action"})
+            driver.bridge.call("gripper", {"width": 0.04})
+            self.fail("Invalid physics returned as ordinary tool feedback")
+
+        prepared = SimpleNamespace(
+            task=self.task,
+            digest=self.task.digest(),
+            sensor=Mock(),
+            layouts={"final": {}},
+            cameras={"initial": {}, "final": {}},
+            images={key: np.zeros((4, 4, 3), np.uint8) for key in self.task.labels},
+        )
+        session = Mock()
+        evidence = session.start.return_value
+        evidence.fast = False
+        evidence.harness = SimpleNamespace(
+            name="codex", model=ASTRA, effort="high", version=lambda: "fixture"
+        )
+        actions = dict(full=[dict(tool="gripper", width=0.04)], partial=None)
+        for cmd, warning in (
+            ("verify", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_BADQACC),
+        ):
+            out = self.run.parent / f"{cmd}-{warning.name}"
+            out.mkdir()
+            args = SimpleNamespace(
+                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
+            )
+            with (
+                self.subTest(cmd=cmd, warning=warning),
+                chdir(out),  # Keep MuJoCo's native warning log inside the test directory.
+                patch.object(flow, "prepare", return_value=nullcontext(prepared)),
+                patch.object(flow, "invoke", return_value=actions),
+                patch("gib.agents.sandbox.prepare_sandbox"),
+                patch("simple_rua.runner.supervise", side_effect=supervise),
+                self.assertRaisesRegex(InvalidPhysics, rf"{warning.name} at 1\.250000 s"),
+            ):
+                flow.dispatch(args, self.task, out, digest())
+            self.assertFalse((out / ("verification.json" if cmd == "verify" else "evaluation.json")).exists())
+
     def test_pack_freeze_and_dispatch_without_live_model(self):
         from contextlib import nullcontext
         from types import SimpleNamespace
