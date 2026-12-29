@@ -17,6 +17,16 @@ NOSLIP_ITERATIONS = 10
 NOSLIP_TOLERANCE = 1e-11
 
 
+class ContactOverflow(FloatingPointError):
+    """An incomplete solve must escape the bridge's recoverable tool errors."""
+
+
+def _check_contacts(data):
+    counts = data.warning.number
+    if counts[mujoco.mjtWarning.mjWARN_CONTACTFULL] or counts[mujoco.mjtWarning.mjWARN_CNSTRFULL]:
+        raise ContactOverflow(f"MuJoCo contact or constraint arena exhausted at {data.time:.6f} s")
+
+
 def configure_contacts(m):
     # Start each normal constraint continuously at first touch. With a
     # nonzero onset, sliding friction can repeatedly unload the support
@@ -228,6 +238,7 @@ class Dynamics:
             impratio=IMPEDANCE_RATIO,
             integrator="discrete" if w.meta.get("cloth") else "implicitfast",
         )
+        _check_contacts(self.solver.mj_data)
         m = self.solver.mj_model
         assert m.body_gravcomp.sum() > 0
         configure_contacts(m)
@@ -246,6 +257,7 @@ class Dynamics:
         n = self.solver_substeps
         for i in range(n):
             self.solver.step(self.a, self.b, self.control, None, DT / n)
+            _check_contacts(self.solver.mj_data)
             if i + 1 < n:
                 self.b.body_f.assign(self.a.body_f)
                 self.b.particle_f.assign(self.a.particle_f)

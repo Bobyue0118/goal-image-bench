@@ -7,11 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import mujoco
 import numpy as np
 import warp as wp
 
 from gib.embodiments import OFFICIAL, resolve
 from gib.runtime.build import compile_scene
+from gib.runtime.dynamics import ContactOverflow
 from gib.runtime.session import Runtime
 from gib.sdk import Scene
 
@@ -30,6 +32,25 @@ class RuntimeTests(unittest.TestCase):
             self.root / name, SimpleNamespace(send=self.events.append), threading.Event()
         )
         return Runtime(c, rewindable=True)
+
+    def test_discarded_contact_overflow(self):
+        r = self.robot("franka")
+        r.advance()
+        cp = r.checkpoint()
+        data = r.sim.solver.mj_data
+        for warning in (mujoco.mjtWarning.mjWARN_CONTACTFULL, mujoco.mjtWarning.mjWARN_CNSTRFULL):
+            with self.subTest(warning=warning):
+                data.warning.number[warning] = 1
+                data.warning.lastinfo[warning] = data.narena
+                self.assertFalse(r.advance(tentative=True))
+                r.restore(cp)
+                self.assertEqual(data.warning.number[warning], 0)
+                self.assertEqual(data.warning.lastinfo[warning], 0)
+                r.advance()
+                data.warning.number[warning] = 1
+                with self.assertRaises(ContactOverflow):
+                    r.advance()
+                r.restore(cp)
 
     def test_independent_loads(self):
         for name in OFFICIAL:

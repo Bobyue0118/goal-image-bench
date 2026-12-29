@@ -40,6 +40,9 @@ class NewtonState:
         self.before = self.initial = None
 
     def buffers(self):
+        # mjSTATE_INTEGRATION excludes warning counters raised by discarded lookahead.
+        yield "warning.number", self.data.warning.number
+        yield "warning.lastinfo", self.data.warning.lastinfo
         for prefix, obj in (("", self.sim.a), ("control.", self.sim.control)):
             for name, value in vars(obj).items():
                 if isinstance(value, wp.array):
