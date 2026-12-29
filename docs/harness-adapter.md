@@ -124,6 +124,10 @@ For a valid natural end, all relevant attempts, calls, receipts and submission m
 
 At the deployment deadline the runner stops the episode's isolated CLI process group immediately, before closing the pending robot connections. A graceful shutdown of a client and its MCP server together can otherwise turn an interrupted motion into a tool error visible to the client. The evaluator drains the existing evidence and verifies the prefix. A missing receipt needed to establish that prefix still invalidates the recording. Normal completion retains the CLI's usual shutdown path.
 
+The Codex, DeepSeek and Antigravity launchers allow 1,800 host seconds for a robot MCP response. This accommodates rendering and physics while the deployment clock waits at a confirmed boundary. A transport timeout invalidates the run. It cannot grant extra deployment time or produce a robot error as feedback.
+
+Claude Code periodically emits a `tool_progress` heartbeat while waiting. Its parent ID and tool name must match a pending top-level call. A heartbeat neither releases that call nor advances the clock. A separate agent's events still invalidate the recording.
+
 ## 6. Conformance
 
 Use isolated CLI homes, synthetic streaming services and a local MCP tool. Test normal submission, two identical calls with distinct identities, delayed evidence, end-of-body delay independent of response markers, unavailable tool results, first-result delays, abnormal termination and incomplete output. Exercise the modes actually advertised. Verify the tool list and end can reach the evaluator before any result they would otherwise block. Compare measured dispatch and restart order with the declared conditions. Verify failures cannot produce an accepted score. Keep native permissions, image delivery, model selection and usage checks intact. Identify any unverified provider or version in the integration notes.

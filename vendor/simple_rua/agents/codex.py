@@ -9,7 +9,7 @@ from simple_rua import PACKAGE
 from simple_rua.recording.decisions import MissingEvidence
 from simple_rua.system import host
 from .adapter import AllOf, Immediate, ToolResult
-from .base import Harness, Launch, Opening
+from .base import ROBOT_TIMEOUT_S, Harness, Launch, Opening
 
 
 def codex_command(out, spec, tools, initial, model=None, effort=None):
@@ -25,7 +25,8 @@ def codex_argv(out, opening, model=None, effort=None):
     server = (
         f'mcp_servers.robot={{command={json.dumps(sys.executable)}, args={json.dumps(args)}, '
         f'cwd={json.dumps(str(out))}, env={{{env_fields}}}, '
-        'required=true, startup_timeout_sec=90, tool_timeout_sec=90, default_tools_approval_mode="approve"}'
+        f'required=true, startup_timeout_sec=90, tool_timeout_sec={ROBOT_TIMEOUT_S}, '
+        'default_tools_approval_mode="approve"}'
     )
     options = ["--model", model] if model else []
     if effort:

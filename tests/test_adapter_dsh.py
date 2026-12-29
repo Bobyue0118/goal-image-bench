@@ -37,14 +37,15 @@ class DshTest(unittest.TestCase):
         def config(v1):
             return {
                 p["id"]: p
-                for p in dsh_profile({}, "deepseek-flash", "http://127.0.0.1:1", v1=v1)
-                if "id" in p
+                for patch in dsh_profile({}, "deepseek-flash", "http://127.0.0.1:1", v1=v1)
+                for p in patch.get("insert", [patch])
             }
 
         self.assertIn("llm-pi-ai", config(False))
         profile = config(True)
         self.assertNotIn("llm-pi-ai", profile)
         self.assertEqual(profile["agent-default-model"]["config"]["provider"], "deepseek-official")
+        self.assertEqual(profile["mcp-robot"]["config"]["toolCallTimeoutMs"], 1_800_000)
         for name in ("tool-bash", "tool-subagent", "tool-fs", "session-log-deepseek"):
             self.assertTrue(profile[name]["disabled"])
         a, b = (ToolCallEmitted("r", name, "get_robot_spec", i, i) for i, name in enumerate(("a", "b")))

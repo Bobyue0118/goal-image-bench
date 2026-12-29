@@ -169,6 +169,7 @@ class CodexV1(unittest.TestCase):
         )
         with patch.dict(os.environ, env, clear=True):
             launch = self.agent.instrument(ev.prepare(opening))
+        self.assertTrue(any("tool_timeout_sec=1800" in arg for arg in launch.argv))
         bodies, rpc, seals, body_end = [], [], [], []
         arrived, admitted, released = threading.Event(), threading.Event(), threading.Event()
         warmed = threading.Event()

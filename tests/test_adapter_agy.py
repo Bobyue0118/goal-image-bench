@@ -308,6 +308,8 @@ class AntigravityAdapter(unittest.TestCase):
         ev = Evaluation(agent, adapter_v1=True)
         with patch.dict(os.environ, dict(HOME=str(out), PATH=os.environ["PATH"]), clear=True):
             launch = agent.instrument(ev.prepare(self.opening))
+        config = json.loads((agent.home / ".gemini/config/mcp_config.json").read_text())
+        self.assertEqual(config["mcpServers"]["robot"]["timeoutSeconds"], 1800)
         launch.env.update(
             NO_PROXY="127.0.0.1,localhost", HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1"
         )

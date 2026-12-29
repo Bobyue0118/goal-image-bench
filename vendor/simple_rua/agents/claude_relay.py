@@ -65,7 +65,14 @@ class Transcript:
 
     def observe(self, event, at):
         kind = event["type"]
-        if event.get("parent_tool_use_id") or event.get("agent_id"):
+        parent = event.get("parent_tool_use_id")
+        # Native waiting heartbeats name the pending tool as their parent. They
+        # neither start a new agent nor acknowledge receipt of the tool result.
+        if (kind == "tool_progress" and event.get("heartbeat") is True and not event.get("agent_id")
+                and parent in self.seen and parent not in self.delivered
+                and event.get("tool_name") == self.calls[parent][2]):
+            return
+        if parent or event.get("agent_id"):
             raise ClaudeError("Claude secondary source")
         if kind == "system" and event.get("subtype") == "init":
             if self.initialized or event.get("claude_code_version") != VERSION:

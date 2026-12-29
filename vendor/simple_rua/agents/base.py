@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from simple_rua import PACKAGE
 from simple_rua.system import host
 
+# A conservative worker may have to compute a long stretch of physics before
+# returning a tool result. This host transport limit never advances the task clock.
+ROBOT_TIMEOUT_S = 1800
+
 
 class ToolError(RuntimeError):
     """The registered MCP tool returned isError, with a working transport."""

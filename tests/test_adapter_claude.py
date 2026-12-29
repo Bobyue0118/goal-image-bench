@@ -130,6 +130,28 @@ class ClaudeAdapter(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "submission"):
             self.trace.observe(dict(type="result", subtype="success", is_error=False), 1)
 
+    def test_heartbeat_does_not_release_a_pending_tool(self):
+        cid, name = IDS[0], "mcp__robot__" + TOOL
+        self.trace.calls[cid] = ("claude-1", "msg_1", name)
+        self.trace.seen.add(cid)
+        heartbeat = dict(type="tool_progress", parent_tool_use_id=cid, tool_name=name, heartbeat=True)
+        for at in (30, 60, 90):
+            self.trace.observe(heartbeat, at * 10**9)
+        self.assertFalse(self.ev.deliveries)
+        self.assertFalse(self.trace.delivered)
+        for change in (
+            dict(agent_id="child"),
+            dict(parent_tool_use_id=IDS[1]),
+            dict(tool_name="Read"),
+            dict(heartbeat=False),
+            dict(type="assistant"),
+        ):
+            with self.assertRaisesRegex(ValueError, "secondary source"):
+                self.trace.observe(heartbeat | change, 100 * 10**9)
+        self.trace.delivered.add(cid)
+        with self.assertRaisesRegex(ValueError, "secondary source"):
+            self.trace.observe(heartbeat, 120 * 10**9)
+
     def test_missing_client_receipt(self):
         self.trace.seen.add(IDS[0])
         with self.assertRaisesRegex(ValueError, "transport"):

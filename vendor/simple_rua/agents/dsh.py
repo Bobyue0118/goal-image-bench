@@ -5,7 +5,7 @@ from pathlib import Path
 
 from simple_rua.system import host
 from .adapter import AllOf, InferenceEnd, ToolResult
-from .base import Harness, Launch, ModelRequest, Opening
+from .base import ROBOT_TIMEOUT_S, Harness, Launch, ModelRequest, Opening
 from .node_probe import node_probe
 
 
@@ -193,7 +193,8 @@ def dsh_profile(robot, model, test_url=None, *, v1=False, effort=None):
         tool-workflow tool-web tool-todo tool-goal web-search-deepseek web-deepseek-api
         web-fetch-http mcp-resources session-title-llm""".split()
     plugins = [dict(id="mcp-robot", name="@deepseek-ai/dsh-mcp-client",
-                    config=dict(**robot, serverName="robot", transport="stdio", toolCallTimeoutMs=95000))]
+                    config=dict(**robot, serverName="robot", transport="stdio",
+                                toolCallTimeoutMs=ROBOT_TIMEOUT_S * 1000))]
     patches = []
     provider = "deepseek-official"
     if v1:

@@ -6,7 +6,7 @@ import sys
 
 from simple_rua.system import host
 from .agy_v1 import GeminiAdapter
-from .base import Harness, Launch, ModelRequest, Opening
+from .base import ROBOT_TIMEOUT_S, Harness, Launch, ModelRequest, Opening
 
 
 class Antigravity(GeminiAdapter, Harness):
@@ -104,7 +104,8 @@ class Antigravity(GeminiAdapter, Harness):
             raise RuntimeError("Use the Gemini API provider. This host does not support AGY_USE_LOGIN.")
         path = self.home / ".gemini/config/mcp_config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        robot.update(enabledTools=sorted(tools), tools={k: {"eager":True} for k in tools})
+        robot.update(enabledTools=sorted(tools), tools={k: {"eager":True} for k in tools},
+                     timeoutSeconds=ROBOT_TIMEOUT_S)
         path.write_text(json.dumps({"mcpServers":{"robot":robot}}))
         profile = path.parent / "agents/robot.md"
         profile.parent.mkdir(exist_ok=True)
