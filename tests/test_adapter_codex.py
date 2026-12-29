@@ -95,6 +95,81 @@ class CodexV1(unittest.TestCase):
             self.ev.refresh()
         self.assertFalse(self.ev.starts)
 
+    def test_disconnect_is_distinct_from_completion_and_private(self):
+        attrs = [
+            dict(key="event.name", value=dict(stringValue="codex.sse_event")),
+            dict(key="event.kind", value=dict(stringValue="response.completed")),
+            dict(
+                key="error.message", value=dict(stringValue="stream disconnected before completion: private")
+            ),
+        ]
+        record = dict(observedTimeUnixNano="12", attributes=attrs)
+        packet = dict(resourceLogs=[dict(scopeLogs=[dict(logRecords=[record])])])
+        self.assertEqual(list(select_v1(packet)), [dict(signal="disconnected", at=12)])
+
+    def test_disconnect_requires_a_separate_error_log_and_matching_retry_count(self):
+        self.agent.probe = p = CodexProbe(self.ev, "codex-cli 0.180.0")
+        wall = time.time_ns() // 10**9 * 10**9
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
+        info = " INFO codex_otel.trace_safe: "
+        terminal = 'event.name="codex.sse_event" event.kind=response.completed '
+        p.path.write_text(
+            f"{stamp}.200000Z{info}{terminal}error.message=stream disconnected before completion: x\n"
+        )
+        start = dict(name="stream_request", trace="t", span="s", parent="p", start=wall + 100_000_000)
+        receiver = dict(
+            name="receiving_stream", trace="t", parent="p", start=wall + 101_000_000, end=wall + 200_000_500
+        )
+        self.ev.receive(dict(wall_ns=wall, mono_ns=wall + p.offset, skew_ns=0, records=[receiver, start]))
+        self.ev.refresh()
+        self.assertEqual(self.ev.ends["t/s"].outcome, "failed")
+        self.assertEqual(self.ev.ends["t/s"].at_ns, receiver["end"] + p.offset)
+        with self.assertRaisesRegex(MissingEvidence, "Uncorroborated"):
+            p.verify(True)
+        with self.assertRaisesRegex(MissingEvidence, "foreground turn"):
+            p._line(
+                f'{stamp}.300000Z{info}event.name="codex.turn_profile" sampling_request_count=2 sampling_retry_count=0'
+            )
+
+    def test_unrelated_receiving_span_cannot_end_a_retry(self):
+        self.agent.probe = p = CodexProbe(self.ev, "codex-cli 0.180.0")
+        wall = time.time_ns() // 10**9 * 10**9
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
+        p.path.write_text(
+            f'{stamp}.200000Z INFO codex_otel.trace_safe: event.name="codex.sse_event" event.kind=response.completed '
+            "error.message=stream disconnected before completion: x\n"
+        )
+        rows = [
+            dict(name="stream_request", trace="t", span="s", parent="p", start=wall + 100_000_000),
+            dict(
+                name="receiving_stream",
+                trace="t",
+                parent="other",
+                start=wall + 101_000_000,
+                end=wall + 200_000_500,
+            ),
+        ]
+        self.ev.receive(dict(wall_ns=wall, mono_ns=wall + p.offset, skew_ns=0, records=rows))
+        with self.assertRaisesRegex(MissingEvidence, "Unmatched"):
+            self.ev.refresh()
+        self.assertFalse(self.ev.ends)
+
+    def test_no_replay_of_tools_from_a_broken_stream(self):
+        self.agent.probe = p = CodexProbe(self.ev, "codex-cli 0.180.0")
+        wall = time.time_ns() // 10**9 * 10**9
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(wall // 10**9))
+        p.path.write_text(
+            f'{stamp}.150000Z INFO codex_otel.trace_safe: event.name="codex.tool_call_received" '
+            'tool_name="get_robot_spec" tool_namespace="mcp__robot" tool_source="direct" call_id="x"\n'
+            f'{stamp}.200000Z INFO codex_otel.trace_safe: event.name="codex.sse_event" event.kind=response.completed '
+            "error.message=stream disconnected before completion: x\n"
+        )
+        self.ev.tools = ("get_robot_spec",)
+        row = dict(name="stream_request", trace="t", span="s", parent="p", start=wall + 100_000_000)
+        self.ev.receive(dict(wall_ns=wall, mono_ns=wall + p.offset, skew_ns=0, records=[row]))
+        with self.assertRaisesRegex(MissingEvidence, "issuing a tool"):
+            self.ev.refresh()
+
     def test_reordered_spans_and_explicit_submission(self):
         self.agent.probe = p = CodexProbe(self.ev, "codex-cli 0.180.0")
         wall = (time.time_ns() // 10**9 - 1) * 10**9
@@ -151,7 +226,11 @@ class CodexV1(unittest.TestCase):
     def test_websocket_prewarm_and_two_identical_calls(self):
         self._loopback(websocket=True)
 
-    def _loopback(self, *, websocket):
+    @unittest.skipUnless(CLI, "requires installed codex-cli 0.180.0")
+    def test_websocket_disconnect_between_two_successful_requests(self):
+        self._loopback(websocket=True, disconnect=True)
+
+    def _loopback(self, *, websocket, disconnect=False):
         ev = self.ev
         source = StreamDecisions(limit_ns=60_000_000_000, evidence=ev)
         root = self.root
@@ -172,7 +251,7 @@ class CodexV1(unittest.TestCase):
         self.assertTrue(any("tool_timeout_sec=1800" in arg for arg in launch.argv))
         bodies, rpc, seals, body_end = [], [], [], []
         arrived, admitted, released = threading.Event(), threading.Event(), threading.Event()
-        warmed = threading.Event()
+        warmed, dropped = threading.Event(), threading.Event()
 
         class Local(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -233,6 +312,9 @@ class CodexV1(unittest.TestCase):
                         warmed.set()
                         self.reply(0, send)
                     else:
+                        if disconnect and len(bodies) == 1 and not dropped.is_set():
+                            dropped.set()
+                            return  # Close the WebSocket before any tool or usage.
                         bodies.append(body)
                         self.reply(len(bodies), send)
                 self.wfile.write(bytes([136, 2, 3, 232]))
@@ -319,7 +401,7 @@ class CodexV1(unittest.TestCase):
             "-c",
             f'model_providers.fixture={{name="Local",base_url="{url}",wire_api="responses",'
             f"supports_websockets={json.dumps(websocket)},"
-            "request_max_retries=0,stream_max_retries=0}",
+            f"request_max_retries=0,stream_max_retries={int(disconnect)}}}",
         ]
 
         def get_robot_spec():
@@ -359,7 +441,17 @@ class CodexV1(unittest.TestCase):
         report = ev.audit()
         self.assertEqual(report["service_tier"], "priority")
         self.assertFalse(report["violations"] or report["failures"])
-        first, second = ev.requests(final=True)
+        first, *failures, second = ev.requests(final=True)
+        self.assertEqual(len(failures), int(disconnect))
+        self.assertEqual(dropped.is_set(), disconnect)
+        if disconnect:
+            (failed,) = failures
+            self.assertEqual(failed.status, "failed")
+            self.assertFalse(ev.ends[failed.id].calls)
+            self.assertLess(first.end_ns, failed.start_ns)
+            self.assertLess(failed.start_ns, failed.end_ns)
+            self.assertLess(failed.end_ns, second.start_ns)
+            self.assertEqual([r["request"] for r in report["receipts"]], [first.id, second.id])
         self.assertTrue(ev.ends[second.id].final)
         self.assertEqual(seals[0].calls, ("call_0", "call_1"))
         self.assertLess(first.end_ns, body_end[0])
@@ -377,6 +469,8 @@ class CodexV1(unittest.TestCase):
         self.assertLess(ev.ingress[rpc[0]], b.at_ns)
         end = source.plan()
         self.assertEqual(end.kind, "finish")
+        if disconnect:
+            self.assertEqual(source.groups[2]["delay_ns"], second.start_ns - failed.end_ns)
         source.save(ev.trace, end.at)  # Also require exact frozen replay.
         lag = ev.ingress[rpc[1]] - ev.deliveries[first.id, a.call_id]
         self.assertEqual(source.starts[1], ev.ingress[rpc[0]] - first.start_ns)

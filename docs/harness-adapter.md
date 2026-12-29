@@ -126,6 +126,8 @@ At the deployment deadline the runner stops the episode's isolated CLI process g
 
 The Codex, DeepSeek and Antigravity launchers allow 1,800 host seconds for a robot MCP response. This accommodates rendering and physics while the deployment clock waits at a confirmed boundary. A transport timeout invalidates the run. It cannot grant extra deployment time or produce a robot error as feedback.
 
+Codex can report a broken WebSocket as `response.completed` with an explicit disconnect error and no usage. Record that request as a failed attempt only when it issued no robot tool. Match its `stream_request` and `receiving_stream` spans by trace and parent, and check the native disconnect marker and OTLP error time against that interval. In this case the consumer can exit without waiting for any robot result. Its end closes the attempt. The next request has its own start, so the intervening reconnection and backoff count exactly once. Check the native retry count against those failures and require the model and service-tier receipts on successful attempts. An unmarked retry or a disconnect after a robot call invalidates the run.
+
 Claude Code periodically emits a `tool_progress` heartbeat while waiting. Its parent ID and tool name must match a pending top-level call. A heartbeat neither releases that call nor advances the clock. A separate agent's events still invalidate the recording.
 
 Claude Code timestamps a tool result when it creates the native user message. A large image can still be passing through stdout when Claude sends the next RPC. Map the native UTC timestamp to the host's monotonic clock by bracketing a wall-clock read with two monotonic readings. Check the mapping again on every receipt.

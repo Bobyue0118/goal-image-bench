@@ -18,6 +18,7 @@ SIGNALS = {"response.created": "created", "response.output_text.delta": "text",
            "response.custom_tool_call_input.done": "arguments_ready",
            "response.output_item.done": "item_ready", "response.completed": "completed",
            "response.failed": "failed", "response.incomplete": "incomplete"}
+DISCONNECT = "stream disconnected before completion:"
 
 
 def select(packet):
@@ -38,10 +39,13 @@ def select(packet):
             for record in scope["logRecords"]:
                 attrs = {a["key"]: next(iter(a["value"].values())) for a in record.get("attributes", [])
                          if a.get("value") and a["key"] in ("event.kind", "event.name", "service_tier",
-                             "model_reasoning_effort", "model", "http.response.status_code")}
+                             "model_reasoning_effort", "model", "http.response.status_code", "error.message")}
                 kind = attrs.get("event.kind")
                 if kind in SIGNALS:
                     row = dict(signal=SIGNALS[kind], at=int(record["observedTimeUnixNano"]))
+                    if kind == "response.completed" and str(attrs.get("error.message", "")).startswith(DISCONNECT):
+                        # Codex reuses response.completed for a broken stream. Never export the message.
+                        row["signal"] = "disconnected"
                     if "service_tier" in attrs or "model_reasoning_effort" in attrs:
                         row.update(tier=attrs.get("service_tier"), effort=attrs.get("model_reasoning_effort"),
                                    model=attrs.get("model"))
@@ -129,8 +133,10 @@ def reconstruct(batches, *, live=False):
             offset, row = hits[0]
             row.points.setdefault(kind, at+offset)
     for _, _, _, row in sorted(windows, key=lambda w: w[0]):
-        terminal = next((k for k in ("failed", "incomplete", "completed", "http_error") if k in row.points), None)
+        terminal = next((k for k in ("failed", "incomplete", "disconnected", "completed", "http_error")
+                         if k in row.points), None)
         if row.start_ns is not None and terminal:
-            yield replace(row, end_ns=row.points[terminal], status="failed" if terminal == "http_error" else terminal)
+            status = "failed" if terminal in ("disconnected", "http_error") else terminal
+            yield replace(row, end_ns=row.points[terminal], status=status)
         else:
             yield row

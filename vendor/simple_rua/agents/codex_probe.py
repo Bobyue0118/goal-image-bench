@@ -11,7 +11,7 @@ import re
 
 from simple_rua.recording.decisions import MissingEvidence
 from .adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
-from .codex_timing import select
+from .codex_timing import DISCONNECT, select
 from .evidence import calibrate, put, utc_ns
 
 
@@ -56,6 +56,9 @@ class CodexProbe:
         self.skew, self.offset = min(calibrate() for _ in range(8))
         self.pos = self.batch = 0
         self.terminals = []
+        self.disconnects = set()
+        self.failed_streams = {}
+        self.failure_logs = set()
         self.requests = {}
         self.completed = {}
         self.emitted, self.received, self.ready, self.results = {}, {}, {}, {}
@@ -81,14 +84,21 @@ class CodexProbe:
             return
         if 'event.name="codex.turn_profile"' in line:
             count = re.search(r'\bsampling_request_count=(\d+)\b', line)
-            if self.count is not None or not count or not re.search(r'\bsampling_retry_count=0\b', line):
+            retries = re.search(r'\bsampling_retry_count=(\d+)\b', line)
+            if self.count is not None or not count or not retries or int(retries[1]) != len(self.disconnects):
                 raise MissingEvidence("Ambiguous Codex foreground turn")
             self.count = int(count[1])
         elif 'startup.phase="startup_prewarm_after_preconnect"' in line and self.terminals:
             # A WebSocket generate=false handshake normally has no model usage.
             # A terminal with usage before the first attempt is ambiguous.
             raise MissingEvidence("Unexpected model usage during Codex startup prewarm")
-        elif 'event.name="codex.sse_event" event.kind=response.completed' in line and 'input_token_count=' in line:
+        elif 'event.name="codex.sse_event" event.kind=response.completed' in line:
+            if f"error.message={DISCONNECT}" in line:
+                if "input_token_count=" in line:
+                    raise MissingEvidence("Conflicting Codex completion and disconnect")
+                self.disconnects.add(len(self.terminals))
+            elif "input_token_count=" not in line:
+                return  # generate=false prewarm with no usage
             self.terminals.append(utc_ns(line.split()[0]))
         elif 'event.name="codex.tool_call_received"' in line:
             fields = dict(re.findall(r'(\w+)="([^"\\]*)"', line))
@@ -129,12 +139,19 @@ class CodexProbe:
             kind = row.get("signal")
             if row.get("name") == "stream_request":
                 index = bisect_right(self.terminals, row["start"])
-                put(self.requests, index, (row["start"], row["trace"] + "/" + row["span"]))
+                put(self.requests, index, (row["start"], row["trace"] + "/" + row["span"],
+                                           (row["trace"], row.get("parent"))))
+            elif row.get("name") == "receiving_stream" and self.disconnects:
+                index = bisect_right(self.terminals, row["end"]) - 1
+                if index in self.disconnects and row["start"] <= self.terminals[index]:
+                    put(self.failed_streams, index, ((row["trace"], row["parent"]), row["end"]))
+            elif kind == "disconnected":
+                self.failure_logs.add(row["at"])
             elif row.get("name") == "handle_responses" and row["usage"]:
                 # Consumption of ResponseEvent::Completed in the sampling loop.
                 # The surrounding sampling span includes the tool drain.
                 index = bisect_right(self.terminals, row["end"]) - 1
-                if index < 0:
+                if index < 0 or index in self.disconnects:
                     raise MissingEvidence("No Codex terminal signal for consumed response")
                 put(self.completed, index, row["end"])
             elif kind in ("failed", "incomplete", "http_error", "hidden_retry"):
@@ -174,12 +191,27 @@ class CodexProbe:
         ev = self.ev
         i = len(ev.ends)
         while i in self.requests:
-            start, rid = self.requests[i]
+            start, rid, parent = self.requests[i]
             if rid not in ev.starts:
                 ev.emit(InferenceStarted(rid, start + self.offset))
             elif rid in ev.ends:
                 raise MissingEvidence("Reused Codex service attempt ID")
             end = self.completed.get(i)
+            if i in self.disconnects:
+                # No tool may have crossed a broken stream. In this case the
+                # consumer exits without a tool drain. Its end and the next
+                # stream start bound the native reconnect delay.
+                if ev.calls.get(rid) or (self.pending and self.emitted[self.pending[0]][0] <= self.terminals[i]):
+                    raise MissingEvidence("Codex disconnected after issuing a tool")
+                if i not in self.failed_streams:
+                    break
+                owner, end = self.failed_streams[i]
+                if not parent[1] or owner != parent or start > self.terminals[i]:
+                    raise MissingEvidence("Unmatched Codex disconnect")
+                put(self.completed, i, end)
+                ev.emit(InferenceEnded(rid, end + self.offset, (), outcome="failed"))
+                i += 1
+                continue
             # When a wire terminal has arrived but consumption evidence is
             # still pending, withhold later calls until we know their owner.
             upper = end or (self.terminals[i] if i < len(self.terminals) else None)
@@ -217,6 +249,11 @@ class CodexProbe:
         ev = self.ev
         if not self.path.exists() or not self.requests:
             raise MissingEvidence("Missing Codex trace")
+        if len(self.failure_logs) != len(self.disconnects) or any(
+                i not in self.requests or i not in self.failed_streams or
+                sum(self.requests[i][0] <= t <= self.failed_streams[i][1] for t in self.failure_logs) != 1
+                for i in self.disconnects):
+            raise MissingEvidence("Uncorroborated Codex disconnect")
         for key, (remote, tool) in self.received.items():
             if key not in self.emitted or self.emitted[key][1] != tool:
                 raise MissingEvidence("Codex trace and OTLP disagree about a tool")
