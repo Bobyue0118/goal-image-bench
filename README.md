@@ -140,4 +140,17 @@ gib replay tasks/my_task --run "$RUN_DIR"
 
 </details>
 
-[Architecture](docs/architecture.md) · [Review and releases](docs/review.md) · [Asset sources and licenses](THIRD_PARTY.md)
+## Citation
+
+If you use Goal Image Bench in your research, please cite this repository.
+
+```bibtex
+@misc{goalimagebench2026,
+  title  = {{Goal Image Bench}},
+  author = {{Goal Image Bench Authors}},
+  year   = {2026},
+  url    = {https://github.com/GoalImageBench/goal-image-bench}
+}
+```
+
+[Architecture](docs/architecture.md) · [Review and releases](docs/review.md) · [MIT License](LICENSE) · [Asset sources and licenses](THIRD_PARTY.md)

@@ -1,6 +1,6 @@
 # Source and asset provenance
 
-This is a new local repository. The implementation reuses existing station assets and the validated deployment clock. The source identifiers below make those pieces traceable. This file does not grant redistribution rights.
+Goal Image Bench’s original code and documentation are licensed under the [MIT License](LICENSE). Third-party code and assets remain subject to their respective licenses and notices. This file records their sources and grants no additional rights.
 
 | Material | Source |
 |---|---|
@@ -14,4 +14,4 @@ This is a new local repository. The implementation reuses existing station asset
 
 The YAM linear gripper uses the station STL triangles with separate finishes for the triangular jaws, contact faces and guide rails. Appearance references are the [I2RT Linear 4310](https://doc.i2rt.com/products/end-effectors) and [Franka Hand](https://franka.de/franka-hand). Panda Hand colours, roughness and metalness are visual estimates from product photos. The wrist-mounted [D415](https://www.realsenseai.com/product-family/d415-family/) visual housing was rebuilt to the original mesh bounds. No manufacturer photographs are packaged.
 
-Before public distribution, the project owners must select the repository license and confirm redistribution rights for the upstream code, YAM station covers, Franka and camera meshes. The original upstream notices refer to some datasets and paths absent from this subset. No task layouts from those datasets are included.
+The project owners still need to confirm redistribution rights for the upstream code, YAM station covers, Franka and camera meshes. The original upstream notices refer to some datasets and paths absent from this subset. No task layouts from those datasets are included.
