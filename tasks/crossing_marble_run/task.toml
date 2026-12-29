@@ -7,3 +7,6 @@ time_limit_s = 900
 
 [images]
 goals = ["ready"]
+
+[submission]
+evaluation = "261228-200240-crossing_marble_run-eval-codex-2ebbd6182e28"

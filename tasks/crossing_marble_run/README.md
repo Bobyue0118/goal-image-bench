@@ -71,3 +71,5 @@ Separate scorer tests varied the recorded poses and contacts. Swapping the trest
 ## Provenance
 
 Adapted from the author's AsPictured D04 beech marble run. The high pocket and the single ball reproduce the original resting arrangement. A fixed portal replaces the separately held piers. The two stepped supports and both hairpin modules are separate pieces. The outlet and receiving cup form one stopped lane. All task geometry, textures, hardware and waypoints were made for redistribution with the benchmark. The robot and table are stock station assets. There are no external downloads or simulator patches.
+
+The selected Astra High run ends at 855.840 seconds. The full frame in `assets/rollout-final.png` is included for review.
