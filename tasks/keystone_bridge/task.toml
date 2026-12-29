@@ -1,0 +1,12 @@
+[task]
+id = "keystone_bridge"
+name = "Build a wooden arch bridge over a boat"
+version = "2.1.0"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["centering", "crossing", "profile"]
+
+[submission]
+evaluation = "261228-195703-keystone_bridge-eval-codex-8e6e3a367b28"
