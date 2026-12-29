@@ -9,6 +9,11 @@ jobs:
   static:
     runs-on: ubuntu-latest
     steps:
+      - name: Check the task PR base
+        if: github.base_ref != 'task'
+        run: |
+          echo "::error::Set the base branch of this task PR to 'task'. The 'main' branch contains only the framework."
+          exit 1
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

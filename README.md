@@ -8,7 +8,15 @@
 
 **Goal Image Bench** is a community-built benchmark for robotic manipulation in simulation. We measure how much of a visual goal an agent can achieve and how long a person would have to wait.
 
-We’re collecting the first set of tasks. [Contribute a task](#contribute-a-task) · [Author guide](docs/authoring.md) · [Evaluation protocol](protocols/deployment-v2.md)
+[Browse the tasks](https://github.com/GoalImageBench/goal-image-bench/tree/task/tasks) · [Contribute a task](#contribute-a-task) · [Author guide](docs/authoring.md) · [Evaluation protocol](protocols/deployment-v2.md)
+
+**Contributing a task?** [Fork this repository](https://github.com/GoalImageBench/goal-image-bench/fork) with **Copy the `main` branch only** selected. Build your task on a new branch in your fork, then open a pull request against **`GoalImageBench/goal-image-bench:task`**.
+
+The default `main` branch contains the framework and empty robot stations. The [`task` branch](https://github.com/GoalImageBench/goal-image-bench/tree/task) includes the framework and all accepted tasks. To run the benchmark locally, clone that branch with its history.
+
+```bash
+git clone --single-branch --branch task https://github.com/GoalImageBench/goal-image-bench.git
+```
 
 ## From a picture to a plan
 
@@ -53,12 +61,10 @@ Both stations use **Newton** for physics and **Isaac Sim RTX** for rendering. Ke
 
 Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. The renderer runs in a separate Python 3.11 environment. See [renderer setup](CONTRIBUTING.md#renderer-setup) for the NVIDIA license step or to reuse an existing installation. Preview and verification require no model account.
 
-For existing tasks and releases, use `git clone --single-branch --branch main https://github.com/GoalImageBench/goal-image-bench.git` to get the full history of `main`.
-
-To **contribute a task**, start from `core`, which contains the framework and empty stations. The filter keeps the commit history and downloads older file contents on demand.
+After [forking only `main`](https://github.com/GoalImageBench/goal-image-bench/fork), replace `YOUR_LOGIN` with your GitHub username and `my_task` with a [unique task ID](CONTRIBUTING.md#submit-one-task). Clone your fork to avoid downloading the existing task assets.
 
 ```bash
-git clone --single-branch --branch core --filter=blob:none https://github.com/GoalImageBench/goal-image-bench.git
+git clone --single-branch --branch main https://github.com/YOUR_LOGIN/goal-image-bench.git
 cd goal-image-bench
 git switch -c my_task
 uv sync --frozen
@@ -74,7 +80,7 @@ gib preview tasks/my_task
 
 Choose a unique lowercase snake_case ID for the folder and a descriptive `--name` for readers. Use `--station franka` for a single arm. The first preview may take a few minutes to compile shaders.
 
-Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and evaluate it using **your own model quota**. Open [one pull request per task](CONTRIBUTING.md#submit-a-pull-request) against `main`. Maintainers independently verify and rerun tasks before publishing results.
+Follow the [author guide](docs/authoring.md) to implement your task. Include the initial image and every goal image alongside the code that reproduces them. Verify the task on **your own GPU** and evaluate it using **your own model quota**. Push your branch to your fork and open [one pull request per task](CONTRIBUTING.md#submit-a-pull-request) with **`task`** as the upstream base. Maintainers independently verify and rerun tasks before publishing results.
 
 <details>
 <summary><strong>Verify, evaluate and submit</strong></summary>
@@ -105,6 +111,10 @@ Pick one qualifying run. Set `EVAL_ID` to its folder name under `output/`.
 ```bash
 gib submit tasks/my_task --eval "$EVAL_ID"
 gib check tasks/my_task --submission
+git add tasks/my_task
+git commit -m "Submit my_task with its selected evaluation"
+git push -u origin my_task
+gh pr create --repo GoalImageBench/goal-image-bench --base task --head YOUR_LOGIN:my_task
 ```
 
 You can keep improving the task after the evaluation. The selected run stays tied to its Git commit. The reference and image checks apply to the task you submit. Keep that commit in the PR history and include only `tasks/my_task/` with its images, `task.toml` and generated `submission.json`. Keep videos and raw runs local.

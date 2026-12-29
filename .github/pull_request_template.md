@@ -1,4 +1,6 @@
-<!-- Title format: Add task <task_id>: <brief>
+<!-- For a task submission, choose GoalImageBench/goal-image-bench:task as the base.
+Start your branch from main in your fork. Framework changes target main.
+Title format: Add task <task_id>: <brief>
 Use the exact, unique, lowercase snake_case folder ID, including simplified_ when required.
 Replace the prompts below and keep videos, private traces and raw run files local. -->
 

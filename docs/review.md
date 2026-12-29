@@ -1,10 +1,18 @@
 # Review and releases
 
+## Branches
+
+Keep `main` as the default branch for the framework and empty stations. Contributors fork only `main` and submit one task at a time to `task`. If a task PR targets `main`, change its base to `task` before review.
+
+Merge framework updates into `main` first. From a clean checkout of `task`, merge the exact upstream `main` tip with `git merge --no-ff origin/main` after fetching both branches. Preserve the task tree and verify that all files outside `tasks/` match `origin/main`. Push the merge to `task` so new contributors share a trusted base with the collection. Keep task history out of `main`.
+
+Use a merge commit for each accepted task. Keep `task` as the first parent and the reviewed PR head as the second. Run release checks and `gib freeze` from `task` with complete history.
+
 ## Pull requests
 
 The task workflow checks one changed task directory using the base revision of the validator. It checks the new task ID against the base tree, verifies the PR title and reads the manifest, image structure and submission evidence index. Confirm that `task.name` describes the task and that no open contribution claims the same ID. The job does not import task Python, run a model, install task-specific dependencies or provision a GPU.
 
-1. Review the [14 checklist items](../CONTRIBUTING.md#checklist-before-submission). Check the standard initial and raw camera views, ordered goals, intermediate labels and selected model's terminal frame against the score trajectories. Identify what would be hard to specify about the final state in words. Compare key visual and collision dimensions with real objects. A task scaled outside that range needs the `simplified_` prefix and an explanation.
+1. Review the [15 checklist items](../CONTRIBUTING.md#checklist-before-submission). Check that the initial layout is stable and realistic. Check the standard initial and raw camera views, ordered goals, intermediate labels and selected model's terminal frame against the score trajectories. Identify what would be hard to specify about the final state in words. Compare key visual and collision dimensions with real objects. A task scaled outside that range needs the `simplified_` prefix and an explanation.
 2. Inspect the contributor's scene, reference, scorer and any simulator patch. Check hulls against visible geometry, contacts and friction, rigid part connectivity, gravity after release, collision shortcuts, equivalent solutions, partial credit, score reversibility and misleading wrong states. Require a reason for every physics change. Compare patched and unpatched behavior under fixed actions and with the flexible objects removed.
 3. Check out the exact PR state on an isolated GPU host. Run `gib check tasks/<id> --submission` and `gib verify tasks/<id>`. Inspect the image comparisons, videos, score components and partial case. An invalid execution is a failed check.
 4. Check the reported run against the [submission criteria](../CONTRIBUTING.md#checklist-before-submission), including the strict progress threshold. Compare the evaluated task, scorer and deadline with the submitted version. Review videos from your own verification and rerun. Authors do not need to share recordings. Keep private run records separate from the public PR.
