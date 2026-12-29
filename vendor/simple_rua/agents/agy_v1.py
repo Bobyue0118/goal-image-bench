@@ -33,9 +33,7 @@ class GeminiAdapter:
         self.session = self.channel = self.inference = self.last_end = None
         self.pending = deque()
         self.pre = self.rpc = None
-        self.steps = [("user_input", None)]
-        self.native = {}
-        self.results = []
+        self.last_step = -1
         self.initialized = False
         if login:
             raise RuntimeError("AGY_USE_LOGIN lacks per-attempt start and stream evidence for Adapter v1")
@@ -52,12 +50,8 @@ class GeminiAdapter:
         ev = self.evaluation
         with ev.lock:
             self.collect_evidence()
-            self._require(not self.inference and not self.pending and not self.pre,
+            self._require(not self.inference and not self.pending,
                           "Overlapping Antigravity requests or unavailable tool results")
-            # A different model source must not be mistaken for a continuation.
-            answers = [(part["functionResponse"].get("id"), part["functionResponse"].get("name"))
-                       for item in body["contents"] for part in item["parts"] if "functionResponse" in part]
-            self._require(answers == self.results, "Gemini tool response history mismatch")
             self._require(not self.last_end or self.last_end.calls or self.last_end.outcome == "failed",
                           "Unexpected inference after final Gemini text")
             self.inference = request_id
@@ -74,15 +68,11 @@ class GeminiAdapter:
             self._require(request_id == self.inference, "Unknown Gemini response")
             self.inference = None
             if status != 200:
-                # agy allocates a native error_message step before retrying. Its
-                # zero duration is not an attempt clock. Check it at submission.
-                self.steps.append(("error_message", None))
                 self.last_end = InferenceEnded(request_id, at_ns, (), outcome="failed")
                 ev.emit(self.last_end)
                 return
             response_id, calls, usage = completion(self.stream, self.model)
             self.stream.clear()
-            self.steps.append(("agent_response", None))
             self.native_ids = set()
             keys = []
             for index, (native_id, name) in enumerate(calls):
@@ -93,8 +83,7 @@ class GeminiAdapter:
                 # the provider's response/part identity and capture that UUID separately.
                 key = native_id if native_id is not None else f"{response_id}/{index}"
                 call = ToolCallEmitted(request_id, key, tool, at_ns, index, upper_bound=True)
-                self.pending.append((len(self.steps), call, native_id))
-                self.steps.append(("tool", name))
+                self.pending.append((call, native_id))
                 ev.emit(call)
                 keys.append(key)
             self.last_end = InferenceEnded(request_id, at_ns, tuple(keys))
@@ -111,23 +100,25 @@ class GeminiAdapter:
         self._require(row["model"] == model_slug(self.model) and row["decision"] == "allow",
                       "Antigravity hook rejected tool or model")
         self._require(self.pending, "Unclaimed Antigravity tool")
-        index, call, provider_id = self.pending[0]
+        call, provider_id = self.pending[0]
         native_id = row["call_id"]
-        self._require(isinstance(native_id, str) and native_id and row["step"] == index
+        self._require(isinstance(native_id, str) and native_id and type(row["step"]) is int
                       and row["name"] == "mcp_robot_" + call.tool
                       and (provider_id is None or provider_id == native_id),
                       "Antigravity tool differs from the sealed response")
         if row["phase"] == "PreToolUse":
-            self._require(self.pre is None and call.at_ns <= row["at_ns"], "Reordered Antigravity tool")
+            # Only tool steps are causal. Other UI steps can be inserted or omitted.
+            self._require(self.pre is None and row["step"] > self.last_step and call.at_ns <= row["at_ns"],
+                          "Reordered Antigravity tool")
             self._require(native_id not in self.native_ids, "Repeated Antigravity call identity")
             self.native_ids.add(native_id)
+            self.last_step = row["step"]
             self.pre = row
             return
         self._require(row["phase"] == "PostToolUse" and self.rpc is not None
-                      and self.pre["call_id"] == native_id and self.rpc <= row["at_ns"]
+                      and row["step"] == self.last_step and self.pre["call_id"] == native_id and self.rpc <= row["at_ns"]
                       and not row["transport_error"], "Missing or broken Antigravity tool result")
         self.evaluation.delivered(call.call_id, row["at_ns"], request_id=call.request_id)
-        self.results.append((native_id, row["name"]))
         self.pending.popleft()
         self.pre = self.rpc = None
 
@@ -148,7 +139,7 @@ class GeminiAdapter:
                       and int(token[2]) == self.pre["step"] and token[1] == (self.channel or token[1]),
                       "Unidentified or reordered Antigravity MCP request")
         self.channel, self.rpc = token[1], at_ns
-        _, call, _ = self.pending[0]
+        call, _ = self.pending[0]
         self.evaluation.bind(call.call_id, rpc_id, at_ns, request_id=call.request_id)
 
     def observe_native(self, event):
@@ -160,15 +151,7 @@ class GeminiAdapter:
                               "Antigravity init model mismatch")
                 self.initialized = True
             elif event["event"] == "step_update":
-                s = event["step_update"]
-                self._conversation(s["conversation_id"])
-                kind = s["step_type"]
-                if s["state"] in ("DONE", "ERROR"):
-                    self._require(kind == "tool" or s["state"] == "DONE", "Failed Antigravity response")
-                    evidence = s.get("tool_name") if kind == "tool" else None
-                    i = s["step_index"]
-                    self._require(self.native.setdefault(i, (kind, evidence)) == (kind, evidence),
-                                  "Conflicting Antigravity step")
+                self._conversation(event["step_update"]["conversation_id"])
             elif self.submitted(event):
                 result = event["result"]
                 self._conversation(result["conversation_id"])
@@ -178,7 +161,7 @@ class GeminiAdapter:
                               and not self.last_end.final and result.get("response", "").strip()
                               and not result.get("error") and result.get("finished_reason") in (None, "stop")
                               and self.offset == self.probe.stat().st_size
-                              and result.get("num_turns") == 1 and self.native == dict(enumerate(self.steps)),
+                              and result.get("num_turns") == 1 and not self.pending,
                               "Incomplete Antigravity submission or conflicting native evidence")
                 self.last_end = replace(self.last_end, final=True)
                 ev.emit(self.last_end)

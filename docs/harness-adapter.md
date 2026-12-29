@@ -136,6 +136,10 @@ The CLI reports a millisecond tick $t$. Intersect $[t,t+1\,\mathrm{ms})$ with th
 
 The next Claude request must contain the complete, ordered batch of tool results. The client can append text-only system reminders after that batch. Check the most recent non-system message and require the user role. Never match a result across an intervening user or assistant message.
 
+Claude Code may reject a nonexistent tool or malformed JSON locally. Keep the time spent generating and handling the error. Require the native error result for the same proposal ID and verify that it produced no robot RPC. The next real call retains its own emission timestamp. Never treat a lost MCP connection as a local refusal.
+
+Antigravity can insert or omit display steps. Match the actual pre-tool hook, MCP progress token and post-tool hook by conversation, step and call identity. Tool steps must increase in order. Gaps between them carry no timing information. The submission and provider receipts remain mandatory.
+
 An argument error returned by the robot MCP server is a completed call. The server reports the rejected input under its original RPC identity before returning the native validation error. The call occupies its position in the stream and uses no actuator, camera or script time. A corrected request gets a new identity. A missing RPC or broken connection cannot stand in for a rejection.
 
 DeepSeek Harness resolves its tool list before dispatch. Use that ordered list at the end of the response. When the client rejects an unknown tool locally, require its matching `UNKNOWN_TOOL` result and verify that the tool never ran. The elapsed client time remains on the agent clock. Only executable robot calls enter the queue.

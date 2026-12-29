@@ -40,6 +40,9 @@ def prepare(body, out, tools):
 def provider(agent, opening):
     base = agent.test_url or "https://generativelanguage.googleapis.com"
     key = "local-fixture" if agent.test_url else os.environ["GEMINI_API_KEY"]
+    images = [dict(inlineData=dict(mimeType="image/png",
+                                   data=base64.b64encode((agent.out / "work" / p).read_bytes()).decode("ascii")))
+              for p in opening.images]
 
     def configure(path, body):
         if not re.fullmatch(r"/v1beta/models/[\w.-]+:streamGenerateContent\?alt=sse", path):
@@ -51,10 +54,7 @@ def provider(agent, opening):
             agent.provider_identity = identity
         prepare(body, agent.out, opening.tools)
         first = next(m for m in body["contents"] if m["role"] == "user")
-        for image in opening.images:
-            data = (agent.out / "work" / image).read_bytes()
-            first["parts"].append(dict(inlineData=dict(mimeType="image/png",
-                                        data=base64.b64encode(data).decode("ascii"))))
+        first["parts"].extend(images)
         return {"x-goog-api-key": key}
 
     url, token = agent.stack.enter_context(relay(agent, base, configure, "x-goog-api-key"))

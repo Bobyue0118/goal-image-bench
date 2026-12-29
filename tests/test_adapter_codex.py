@@ -83,6 +83,12 @@ class CodexV1(unittest.TestCase):
         with self.assertRaisesRegex(MissingEvidence, "retried"):
             self.ev.refresh()
 
+    def test_emission_is_collected_once(self):
+        event = dict(name="codex.tool_call_received", timeUnixNano="9", attributes=[])
+        span = dict(name="tool", events=[event])
+        packet = dict(resourceSpans=[dict(scopeSpans=[dict(spans=[span])])])
+        self.assertEqual(list(select_v1(packet)), [])
+
     def test_ambiguous_prewarm_fails_before_dispatch(self):
         self.agent.probe = p = CodexProbe(self.ev, "codex-cli 0.180.0")
         p.path.write_text(

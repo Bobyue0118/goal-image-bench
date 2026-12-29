@@ -95,14 +95,14 @@ class AntigravityAdapter(unittest.TestCase):
         self.assertFalse(self.ev.calls)
         self.agent.provider_end("r", 11, 200)
 
-    def hook(self, phase, at, *, broken=False):
+    def hook(self, phase, at, *, broken=False, step=2):
         with self.agent.probe.open("a") as out:
             print(
                 json.dumps(
                     dict(
                         session="session",
                         model=MODEL,
-                        step=2,
+                        step=step,
                         call_id="provider-ID",
                         phase=phase,
                         name=TOOL,
@@ -114,8 +114,8 @@ class AntigravityAdapter(unittest.TestCase):
                 file=out,
             )
 
-    def rpc(self, step=2):
-        self.hook("PreToolUse", 14)
+    def rpc(self, step=2, hook_step=2):
+        self.hook("PreToolUse", 14, step=hook_step)
         self.ev.observe_rpc(
             {
                 "progressToken": f"channel:{step}",
@@ -150,7 +150,6 @@ class AntigravityAdapter(unittest.TestCase):
                     step_index=1,
                     step_type="agent_response",
                     state="DONE",
-                    usage=self.agent.steps[1][1],
                     duration_seconds=20.221315872,
                 ),
             ),
@@ -177,8 +176,9 @@ class AntigravityAdapter(unittest.TestCase):
             self.ev.refresh()
         self.assertFalse(self.ev.deliveries)
 
-    def test_truncated_probe_or_incomplete_native_history(self):
+    def test_truncated_probe(self):
         self.emit()
+        self.ev.observe(dict(event="init", conversation_id="session", init=dict(model=MODEL)), 2)
         self.agent.probe.write_bytes(b'{"phase":"PreTool')
         with self.assertRaises(MissingEvidence):
             self.ev.observe(
@@ -189,6 +189,29 @@ class AntigravityAdapter(unittest.TestCase):
                 20,
             )
         self.assertFalse(self.ev.ends["r"].final)
+
+    def test_receipts_survive_gaps_in_ui_history(self):
+        self.emit("provider-ID")
+        self.ev.observe(dict(event="init", conversation_id="session", init=dict(model=MODEL)), 2)
+        self.rpc(step=17, hook_step=17)
+        self.hook("PostToolUse", 71, step=17)
+        self.agent.provider_start("next", 72, BODY)
+        self.agent.provider_chunk("next", 73, response())
+        self.agent.provider_end("next", 74, 200)
+        self.ev.observe(
+            dict(event="result", result=dict(status="SUCCESS", conversation_id="session", num_turns=1, response="Done.")),
+            75,
+        )
+        self.assertTrue(self.ev.ends["next"].final)
+        self.assertEqual(self.ev.deliveries, {("r", "provider-ID"): 71})
+
+    def test_mismatched_post_hook_cannot_confirm_a_call(self):
+        self.emit("provider-ID")
+        self.rpc()
+        self.hook("PostToolUse", 71, step=3)
+        with self.assertRaisesRegex(MissingEvidence, "broken"):
+            self.ev.refresh()
+        self.assertFalse(self.ev.deliveries)
 
     def test_unsupported_tool(self):
         self.prepare()

@@ -31,7 +31,8 @@ def select_v1(packet):
                                call_id=a["tool.call_id"], server=a["mcp.server.name"],
                                outcome=a.get("codex.mcp.call.outcome"), error=a.get("error.type"))
                 for event in span.get("events", ()):
-                    if event["name"] in ("codex.tool_call_received", "codex.tool_result_ready"):
+                    # The synchronous trace already records emission before the RPC.
+                    if event["name"] == "codex.tool_result_ready":
                         a = _fields(event)
                         yield dict(signal=event["name"], at=int(event["timeUnixNano"]),
                                    call_id=a["call_id"], tool=a["tool_name"],
@@ -62,7 +63,7 @@ class CodexProbe:
         self.failure_logs = set()
         self.requests = {}
         self.completed = {}
-        self.emitted, self.received, self.ready, self.results = {}, {}, {}, {}
+        self.emitted, self.ready, self.results = {}, {}, {}
         self.pending, self.owners, self.updated = deque(), {}, set()
         self.interrupted = set()
         self.submitted = self.finished = False
@@ -163,13 +164,12 @@ class CodexProbe:
                 else:
                     put(self.results, row["call_id"], row["at"])
                     self.updated.add(row["call_id"])
-            elif kind in ("codex.tool_call_received", "codex.tool_result_ready"):
+            elif kind == "codex.tool_result_ready":
                 if row["tool"] in self.ev.allowed:
                     continue
                 if row["source"] != "direct" or row["namespace"] != "mcp__robot":
                     raise MissingEvidence("Unexpected Codex tool source")
-                target = self.received if kind == "codex.tool_call_received" else self.ready
-                put(target, row["call_id"], (row["at"], row["tool"]))
+                put(self.ready, row["call_id"], (row["at"], row["tool"]))
                 self.updated.add(row["call_id"])
 
     def collect(self):
@@ -251,13 +251,6 @@ class CodexProbe:
                 sum(self.requests[i][0] <= t <= self.failed_streams[i][1] for t in self.failure_logs) != 1
                 for i in self.disconnects):
             raise MissingEvidence("Uncorroborated Codex disconnect")
-        for key, (remote, tool) in self.received.items():
-            if key not in self.emitted or self.emitted[key][1] != tool:
-                raise MissingEvidence("Codex trace and OTLP disagree about a tool")
-            rid = self.owners.get(key)
-            if rid and (remote + self.offset < ev.starts[rid].at_ns or
-                        rid in ev.ends and remote + self.offset > ev.ends[rid].at_ns):
-                raise MissingEvidence("Codex trace and OTLP disagree about call ownership")
         if timed_out:
             return  # The driver validates the committed prefix, the last RPC may still be outstanding.
         if self.path.stat().st_size != self.pos:
@@ -266,7 +259,7 @@ class CodexProbe:
                 and any(e.final for e in ev.ends.values())):
             raise MissingEvidence("Incomplete Codex response or missing final answer")
         if self.interrupted or not (
-            self.emitted.keys() == self.received.keys() == self.ready.keys() == self.results.keys()
+            self.emitted.keys() == self.ready.keys() == self.results.keys()
             == {k for _, k in ev.deliveries} == {key for e in ev.ends.values() for key in e.calls}
             == {key for _, key, _ in ev.bindings.values()}
         ):

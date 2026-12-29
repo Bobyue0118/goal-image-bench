@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from simple_rua.agents import HARNESSES, Opening
 from simple_rua.agents.adapter import InferenceEnded, InferenceStarted, ToolCallEmitted
+from simple_rua.agents.claude_relay import Transcript
 from simple_rua.agents.codex_probe import CodexProbe
 from simple_rua.agents.codex_timing import reconstruct, select
 from simple_rua.agents.evaluation import Evaluation
@@ -39,6 +40,8 @@ class EvaluationTests(unittest.TestCase):
         ev = Evaluation(agent, fast=name == "codex")
         if name == "codex":
             agent.probe = CodexProbe(ev, "codex-cli 0.180.0")
+        elif name == "claude":
+            agent.transcript = Transcript(agent)
         return ev
 
     def test_preflight_and_forbidden_native_calls(self):
