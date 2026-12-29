@@ -71,7 +71,7 @@ This principle lets us evaluate long tasks in parallel across many machines whil
   <img src="docs/images/readme/leaderboard-light.webp" width="100%" alt="Overall scores. GPT-6.3-Astra (high fast) 0.28, GPT-6.3-Astra (high) 0.20, Opus-5.6 (high) 0.13, DeepSeek-V4.1-Flash (high) 0.02, Gemini-4-Neon (high) 0.00.">
 </picture>
 
-Scores are averaged over the five tasks above, with two runs for each agent on each task. Small gaps between agents may not be meaningful.
+Every agent runs each of the five tasks above twice, and the scores are averaged. Small gaps between agents may not be meaningful.
 
 <details>
 <summary><strong>Scores for each task</strong></summary>
@@ -87,8 +87,6 @@ Each cell shows final progress / efficiency, averaged over two runs.
 | Study desk | 0.24 / 0.13 | 0.25 / 0.15 | 0.16 / 0.11 | 0.11 / 0.04 | 0.02 / 0.02 |
 | Marble run | 0.22 / 0.14 | 0.18 / 0.12 | 0.27 / 0.11 | 0.00 / 0.00 | 0.00 / 0.00 |
 | Spice caddy | 0.44 / 0.28 | 0.38 / 0.14 | 0.21 / 0.09 | 0.00 / 0.02 | 0.00 / 0.00 |
-
-Two DeepSeek runs, one on the watch assembly and one on the spice caddy, exceeded the time budget for analysis scripts. They are counted provisionally.
 
 </details>
 
