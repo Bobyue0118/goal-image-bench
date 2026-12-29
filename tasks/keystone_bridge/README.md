@@ -61,3 +61,5 @@ In the replay tests, moving the assembly 79 mm along one table axis and −38 mm
 ## Provenance
 
 Adapted from the author's D03 task in the AsPictured assembly collection. This design uses loose piers, seats, approaches and a canal block, with a timber stand under the cabin in place of lowering wedges. All geometry, grain and inlays are generated locally by `scene.py` and `workshop.py`. No external textures, meshes, photographs or model-generated images are distributed. The original artwork is contributed for redistribution with this task. The stock station and renderer retain their existing terms as recorded in `THIRD_PARTY.md`.
+
+The review image in `assets/rollout-final.png` is the full terminal video frame of the selected Astra High run at 882.338641 s. The car rests on the inner stones while the red key remains on the table. The upright boat and timber stand still carry part of the load. The image is excluded from the robot’s inputs.
