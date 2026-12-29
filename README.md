@@ -47,7 +47,18 @@ A robot that takes an hour to get it right is still hard to live with.
 - **Efficiency** is the share of the chart under the progress curve, so early progress counts for more.
 - **Overall** is the average of the two.
 
-The clock keeps running while the model thinks, looks and moves. It leaves out the time our computers need to run the simulator. The [evaluation protocol](protocols/deployment-v2.md) defines it in full.
+## Deployment-aligned timing
+
+**We count only the time that would pass if the robot were deployed in the real world.**
+
+Model thinking, network latency, camera delay and robot motion all count. Simulation speed, rendering and machine load do not.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/timing-dark.webp">
+  <img src="docs/images/readme/timing-light.webp" width="100%" alt="An illustrative example of the same run on two computers. The fast computer takes 10.5 seconds and the busy computer takes 47.0 seconds. The deployment time is 9.0 seconds on both.">
+</picture>
+
+This principle lets us evaluate long tasks in parallel across many machines while holding every agent to the same real-world clock. Our [evaluation protocol](protocols/deployment-v2.md) defines the rules, and an [early draft of our methodology manuscript](docs/timing.pdf) explains the theory.
 
 ## First results
 

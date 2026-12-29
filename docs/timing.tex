@@ -67,21 +67,20 @@
 \renewcommand{\headrule}{\hbox to\headwidth{\color{Hair}\leaders\hrule height\headrulewidth\hfill}}
 \fancyhead[L]{\sffamily\footnotesize\bfseries\color{Sea}GOAL IMAGE BENCH}
 \fancyhead[R]{\sffamily\footnotesize\color{Grey}Deployment time in parallel simulation}
-\fancyfoot[L]{\sffamily\footnotesize\color{Grey}Methodology}
+\fancyfoot[L]{\sffamily\footnotesize\color{Grey}Early draft, December 29, 2026}
 \fancyfoot[R]{\sffamily\footnotesize\bfseries\color{Ink}\thepage}
 \raggedbottom
 \begin{document}
 
 \pdfbookmark[0]{Measuring deployment time}{paper}
-\enlargethispage{6pt}
 {\centering\color{Ink}\bfseries\fontsize{21}{24}\selectfont
 Measuring Wall-Clock Time at Scale for\\
 Robot Use Agents on Long-Horizon Tasks\par}
 \vspace{5pt}
 \makeatletter
 {\centering\color{Ink}\textbf{\@author}\par
-\small Rutgers University\par
-\href{mailto:junshan.huang@rutgers.edu}{\texttt{junshan.huang@rutgers.edu}}\par}
+\small Rutgers University\quad\href{mailto:junshan.huang@rutgers.edu}{\texttt{junshan.huang@rutgers.edu}}\par
+\vspace{3pt}\textbf{\color{Rust}Early draft, December 29, 2026}\par}
 \makeatother
 \vspace{7pt}
 \begin{list}{}{\setlength{\leftmargin}{1.25em}\setlength{\rightmargin}{1.25em}
@@ -91,7 +90,7 @@ Robot Use Agents on Long-Horizon Tasks\par}
 (RUA) to complete a long task when thousands of trials run in parallel on different
 machines? A slow simulator can inflate the measured time, while freezing the world
 during inference can give the agent an advantage. We define deployment time
-relative to a specified robot, model service and interaction policy. We reconstruct it from inference intervals, command issuance, controller
+relative to a specified robot, model service and interaction policy. We reconstruct it from inference intervals, command issuance, harness delays, controller
 events and feedback availability. The resulting schedule accounts for overlap and determines
 which physical state each decision can observe. We give sufficient conditions for invariance
 to simulator speed and parallel load, characterize when a trace cannot identify that schedule,
@@ -158,7 +157,6 @@ error. Which events must an evaluator measure to preserve this property? We deri
 the schedule from those events, prove when workers agree and return to
 the book example on two workers in Section~\ref{sec:scale}.
 
-\clearpage
 \section{Deployment model}\label{sec:model}
 
 \subsection{System boundary and estimand}
@@ -220,8 +218,8 @@ objects continue to evolve under gravity and contact.
 
 The evaluated agent includes its model, official API service and harness. A faster API
 can release a command sooner and leave the robot more time to act. We retain measured
-service latency, including provider queues and network transit, together with physical
-motion and sensor delays. We assign zero online duration to built-in kinematics and
+service latency, including provider queues and network transit, together with the time
+the harness takes to send commands and restart inference, physical motion and sensor delays. We assign zero online duration to built-in kinematics and
 sandboxed analysis. Section~\ref{sec:account} bounds the latter independently.
 A permitted native harness operation with a nonzero cost contributes its own interval.
 
@@ -229,7 +227,6 @@ Evaluator queues, graphics, recording and privileged scoring consume host time o
 Subtracting a render interval from the host duration would also remove any inference
 that ran concurrently. The evaluator therefore times each activity at its source.
 
-\clearpage
 \section{Observations and assumptions}\label{sec:assumptions}
 
 Causal order \cite{lamport1978} tells us which events can influence one another.
@@ -249,13 +246,15 @@ while a tool executes remains timed. The enclosing harness operation can span bo
 
 \noindent
 The marker \(g_i\) records when the model has emitted a complete, executable command.
-A harness may impose a further intentional gate. Let \(m_i\) record the actual send at
-the robot bridge. Host congestion can delay \(m_i\) beyond \(g_i\). A partial argument
+A harness may impose a further intentional gate and may take time to process the command.
+Let \(m_i\) be the instant at which the harness sends it, measured before any evaluator
+queue can delay it. A partial argument
 or a delayed log receipt cannot by itself establish \(g_i\).
 
 \begin{assumption}[Observable synchronization]\label{a:sync}
 The harness exposes the prerequisites that release each request and any intentional
-gate on a command. The evaluator can associate every accepted call with a unique
+gate on a command. It also exposes when each command is sent and when each result
+reaches it. The evaluator can associate every accepted call with a unique
 source, its outcome and its delivery status. A request may emit zero or more calls.
 The harness may resume after a subset of the pending results.
 \end{assumption}
@@ -277,7 +276,7 @@ whose issue time precedes an already accepted call invalidates the episode.
 
 \begin{assumption}[Isolation]\label{a:isolation}
 Given the same inputs, the target service durations, the command offsets within
-inference, and the device laws are independent of simulator load. With fixed
+inference, the harness delays and the device laws are independent of simulator load. With fixed
 random inputs, each device transition is deterministic. The agent accesses the task
 only through the measured interface. Host time and speculative states are hidden.
 \end{assumption}
@@ -296,7 +295,6 @@ retains the response times of its own service. The invariance claim concerns cha
 to simulator throughput for a given service trace. It imposes no requirement that
 different agents share a latency distribution.
 
-\clearpage
 \section{Reconstructing deployment time}\label{sec:clock}
 
 \subsection{Events and prerequisites}
@@ -342,8 +340,7 @@ Require \(0\le a_i\le\ell_j\). Its issue time \(Q_i\) and the response end satis
  \label{eq:emit}
 \end{equation}
 The two events share a predecessor. The response can continue after \(Q_i\).
-For a deliberate harness gate with availability \(U_i\), use
-\(Q_i=\max(B_j+a_i,U_i)\) by \eqref{eq:clock}.
+Equation~\eqref{eq:emit} describes a harness that sends each command as soon as it is emitted.
 
 Let \(R_i\) denote the time at which result \(i\) becomes available. For consecutive
 requests from one inference process, let \(W_{j+1}\) be the results required before
@@ -353,6 +350,7 @@ it can resume. With no other prerequisites, \eqref{eq:clock} becomes
  B_{j+1}=\max\!\left(\{L_j\}\cup\{R_i\mid i\in W_{j+1}\}\right).
  \label{eq:resume}
 \end{equation}
+Here too the harness restarts inference without delay.
 An empty wait set permits immediate continuation at \(L_j\). A harness that waits for
 every outstanding result yields the familiar blocking schedule. Independent inference
 processes each follow their own causal predecessors. No global round boundary is needed.
@@ -372,10 +370,40 @@ processes each follow their own causal predecessors. No global round boundary is
  \draw[a] (L.east) -- (N.west);
  \draw[a] (R.east) -- (N.west);
 \end{tikzpicture}
-\captionof{figure}{The next request waits for both paths. The command can precede response completion.}\label{fig:graph}
+\captionof{figure}{The next request waits for both paths. The command can precede response completion.
+Harness delays lengthen the edges into \(Q_i\) and \(B_{j+1}\).}\label{fig:graph}
 \end{center}
 
-\clearpage
+\subsection{Time spent in the harness}
+
+A deployed harness also needs time to parse a command, send it and prepare the next
+request. These delays belong to the agent. Suppose command \(i\) may be sent only after a
+declared condition holds, such as the end of the response or the arrival of an earlier
+result. Let \(\chi_i\) be the host time at which that condition held for the harness, and
+\(U_i\) the deployment time at which it holds. Let \(\psi_{j+1}\) be the host time at which the
+last result required by \(W_{j+1}\) reached the harness. With no condition, omit the corresponding term.
+The dispatch and restart delays are
+\begin{equation}
+ \delta_i=m_i-\max(g_i,\chi_i),\qquad
+ \rho_{j+1}=d_{j+1}-\max(e_j,\psi_{j+1}).
+ \label{eq:residual}
+\end{equation}
+Each is the time the harness used after everything it was waiting for had arrived. A negative
+value contradicts the declared conditions and invalidates the record. Adding the delays to
+\eqref{eq:emit} and \eqref{eq:resume} gives the schedule used for scoring,
+\begin{equation}
+ Q_i=\max(B_j+a_i,U_i)+\delta_i,\qquad
+ B_{j+1}=\max\!\left(\{L_j\}\cup\{R_i\mid i\in W_{j+1}\}\right)+\rho_{j+1}.
+ \label{eq:harness}
+\end{equation}
+Time spent waiting for a slow simulator appears in \(\chi_i\) or \(\psi_{j+1}\) and cancels in
+\eqref{eq:residual}. Only the work of the harness remains.
+
+For example, a response emits a motion at 100 ms and the harness sends it at 104 ms. The response
+ends at 350 ms, and the feedback is available at a deployment time of 904 ms. A slow simulator
+delivers that feedback at a host time of 6,500 ms, and the next request starts at 6,530 ms.
+Then \(\rho=30\ms\), and the next inference begins at \(\max(350,904)+30=934\ms\).
+
 \section{Device and computation semantics}\label{sec:devices}
 
 The profile determines \(R_i\) in \eqref{eq:resume}. A resource constraint on one device
@@ -442,7 +470,6 @@ dependencies. The next motion needs the actuator to be free at \(P_i\). A reques
 that requires the image must wait until \(R_i\). Treating them as the same event can
 delay independent work or reveal a future observation.
 
-\clearpage
 \section{What is invariant across workers?}\label{sec:theory}
 
 We vary simulator speed and concurrency while fixing the target deployment.
@@ -451,7 +478,7 @@ We vary simulator speed and concurrency while fixing the target deployment.
 Suppose Assumptions~\ref{a:service}--\ref{a:isolation} hold. Couple the executions by using
 identical initial states, randomness, transition rules and tie order. Given identical
 delivered inputs, suppose the agent makes the same decisions and synchronization
-choices, with the same service durations and release offsets. Both executions then have
+choices, with the same service durations, release offsets and harness delays. Both executions then have
 identical committed event times, state histories and outcome~\eqref{eq:outcome}, regardless
 of the host time spent on the evaluator.
 \end{theorem}
@@ -462,7 +489,10 @@ the same physical and agent state. Suppose their histories agree through the cur
 prefix. For any inference released by that prefix, the same prerequisites give the same
 start time. A host delay \(c\) before dispatch translates
 \((d_j,g_i,e_j)\) to \((d_j+c,g_i+c,e_j+c)\).
-Both offsets in \eqref{eq:emit} are unchanged.
+Both offsets in \eqref{eq:emit} are unchanged. A result that reaches the harness later on the
+host shifts both terms of each difference in \eqref{eq:residual} equally, so \(\delta_i\) and
+\(\rho_{j+1}\) are unchanged as well. Equation~\eqref{eq:harness} then gives the same issue and
+restart times.
 
 The same controller state and pending commands determine the next physical tick and
 resource transitions. Equations~\eqref{eq:camera}--\eqref{eq:feedback} select the same
@@ -513,7 +543,6 @@ using only the shared timestamps must give the same answer for both.
 Certification therefore requires evidence of the release, a proof that its ambiguity
 is immaterial, or a restriction on the supported interaction model.
 
-\clearpage
 \section{Conservative execution on a simulation worker}\label{sec:execution}
 
 Suppose an arm begins a six-second motion at \(T=2\secT\). A fast simulator could
@@ -586,7 +615,6 @@ earlier enabling transition, excluded by the same argument and causal order.
 Thus both schedules apply the same next transition. Induction gives the claim.
 \end{proof}
 
-\clearpage
 \section{What the harness must establish}\label{sec:evidence}
 
 A tool call can be waiting for a reply while the model continues to emit other
@@ -599,7 +627,7 @@ An adapter may derive a fact from an enforced execution rule or report it explic
 Give each source \(s\) an execution interval identifier \(r\) and consecutive sequence
 numbers \(n\). Register the source before it can issue a command. An event record
 carries its occurrence time, identity and prerequisites. Translate its occurrence time
-using \eqref{eq:emit} and any intentional gates. The evaluator can receive records
+using \eqref{eq:harness}. The evaluator can receive records
 out of order, but it defers a claim covering record \(n\) until all records through
 \(n\) have arrived and their timing is resolved.
 
@@ -639,7 +667,7 @@ receipt of a response end each leave this guarantee undecided.
 Once the wait takes effect, suspend that source's constraint by setting
 \(b_s=+\infty\). Keep all other bounds. Check \(W\) at entry and on each relevant transition.
 When it holds, register the source again at the wake event before advancing
-further. For a wait on all required results, \eqref{eq:resume} gives the restart
+further. For a wait on all required results, \eqref{eq:harness} gives the restart
 time. An implementation can enforce the same contract if it owns the dispatch
 path, knows all pending work and controls resumption under the declared policy.
 
@@ -649,14 +677,13 @@ must expose that dependency first. Otherwise both sides can wait indefinitely.
 If the evidence cannot be obtained, report an unresolved attempt. A host watchdog
 can end an attempt without consuming deployment time or assigning a task score.
 
-\clearpage
 \section{An asynchronous execution}\label{sec:async}
 
 Consider one source that starts inference at 0 s, issues motion \(A\) at 2 s,
 queries the camera at 4 s and queues motion \(B\) at 5 s. Its response ends at
 7 s. The arm is initially free. Motion \(A\) lasts six seconds, and \(B\) lasts
 four. The harness requires the feedback from \(A\) to resume. The baseline uses only ordered calls, a complete response
-and a certified wait. This example assumes a harness with those capabilities.
+and a certified wait. This example assumes a harness with those capabilities and negligible delays.
 
 \begin{center}
 \small\renewcommand{\arraystretch}{1.15}
@@ -719,41 +746,48 @@ from 2.004 s through 3.496 s while inference continues. The tick at 3.5 s would
 still await further evidence. Both schedules use the same device laws and delivery
 times. Neither requires speculative physics, checkpoints or a renderer reset.
 
-\clearpage
 \section{Protocol instantiation and cost accounting}\label{sec:account}
 
-\subsection{A serial specialization}
+\subsection{Harnesses as instances of the model}
 
-In Goal Image Bench, protocol \texttt{gib.deployment.v2} at revision
-\texttt{038742f} instantiates a restricted schedule. Each response has a serial chain
-of tools. A new request waits for the response and the entire chain. This restriction
-makes it possible to describe the exact computation of existing scores within the
-general model.
+Goal Image Bench implements \eqref{eq:harness} in protocol \texttt{gib.deployment.v2}.
+Each harness declares two rules. A dispatch rule states what a command waits for before
+it is sent. A restart rule states what the next request waits for. The evaluator checks
+the recorded events against these rules and computes the schedule from them. The
+harnesses supported today differ in their dispatch rules.
 
-For one request, suppress its index \(j\). The protocol records a send timestamp
-\(m_i\) at the robot bridge for each tool. Under its dispatch convention, the offset
-is bounded by the response length. For chain costs \(c_i\) with \(f_0=0\), the
-relative start \(s_i\), result time \(f_i\) and total elapsed increment are
-\begin{align}
- \widehat a_i &= \min(m_i,e)-d, &
- s_i &= \max(\widehat a_i,f_{i-1}), &
- f_i &= s_i+c_i, \label{eq:serial}\\
- \Delta T &= \max(e-d,f_n). \label{eq:serialjoin}
-\end{align}
-Here \(n\) counts the operations in the chain. For a device call, \(c_i\) includes grid
-alignment, physical service and any sensor wait. A permitted native operation uses
-its measured duration. For \(n=0\) only the response duration remains. We truncate
-the realized branches at the episode cutoff. The send convention
-agrees with \eqref{eq:emit} when the marker represents the same release, or when the
-preceding cost masks the difference. Proposition~\ref{prop:ambiguity} explains why
-it cannot certify arbitrary queued emission times. Independent resource schedules and
-selective feedback waits require their own timing evidence.
+\begin{center}
+\small\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}P{0.30\linewidth}P{0.29\linewidth}Y@{}}
+\toprule
+\textbf{Harness} & \textbf{Dispatch} & \textbf{Command \(i\) waits for}\\
+\midrule
+Codex, Claude Code & Serial, during the response & The previous result in the same response\\
+Antigravity CLI, DeepSeek Harness, Kimi Code, Qwen Code & Serial, after the response &
+The response end and the previous result in the same response\\
+OpenCode & Parallel, after the response & The response end\\
+\bottomrule
+\end{tabularx}
+\end{center}
 
-The physical profile uses two \(2\ms\) drive updates per control tick. The cited
-revision used speculative execution with rollback \cite{jefferson1985}. After a
-discarded exposure it restored physics and rebuilt the rendering history. Removing
-that optimization preserves the serial tool policy in \eqref{eq:serial}. Extending
-it to asynchronous sources requires the evidence in Section~\ref{sec:evidence}.
+\noindent
+All of them restart inference after the response ends and every result has arrived, so
+\(W_{j+1}\) contains every call of request \(j\). The first command of a response has no
+previous result to wait for. These rules describe how each product behaves when it is
+deployed. A harness that acts during the response can save time, and the measurement
+preserves that advantage.
+
+When a rule includes the response end, the exact emission time of a command does not
+matter. Since \(a_i\le\ell_j\) and \(U_i\ge L_j\), the maximum in \eqref{eq:harness} equals \(U_i\).
+The evaluator then needs only the response end and the later send time. A harness that acts
+during the response must supply the emission time itself, for the reason given in
+Proposition~\ref{prop:ambiguity}.
+
+The physical profile uses two \(2\ms\) drive updates per control tick. The evaluator follows
+Algorithm~1. It advances the world only to confirmed events and never restores an earlier
+state. An optimistic scheduler \cite{jefferson1985} could simulate ahead and roll back when a
+late command arrives. We avoid this because a rollback would also have to restore contact
+dynamics and the rendering history.
 
 \subsection{Reference cost of analysis scripts}
 
@@ -786,7 +820,6 @@ For instance, let a script begin 2.8 s into a 3 s response, with both results re
 to continue. A measured 0.5 s of script work moves the join to 3.3 s. The full 0.5 s
 counts toward the budget, while only 0.3 s increases the elapsed time.
 
-\clearpage
 \section{Cross-device evaluation at scale}\label{sec:scale}
 
 Each episode has its own time origin, event queue and physical state. Concurrency
@@ -819,7 +852,7 @@ Final submission & 10.500 & 47.000 & 9.010\\
 
 \noindent
 The motion occupies \(1{,}000\) ticks and ends at \(6\secT\). Its first admissible
-frame is available at \(6.010\secT\). Equation~\eqref{eq:resume} gives
+frame is available at \(6.010\secT\). With negligible harness delays, \eqref{eq:resume} gives
 \(B_2=\max(5,6.010)=6.010\secT\). The second service interval measures three
 seconds on either worker. Both executions submit at \(9.010\secT\) under a
 10 s budget, even though neither worker finishes in ten host seconds.
@@ -827,7 +860,7 @@ seconds on either worker. Both executions submit at \(9.010\secT\) under a
 \subsection{Experimental controls and reportable outcomes}
 
 \term{Paired replay}Fix the initial state, model events, commands, release offsets,
-wait policy and target device profile. Run the same trace across worker types and
+harness delays, wait policy and target device profile. Run the same trace across worker types and
 concurrency levels. Match events by identity and report the maximum absolute
 difference in deployment timestamps. A missing event is a mismatch. Compare ticks,
 exposure indices, state trajectories, visual inputs and scores separately, stating
