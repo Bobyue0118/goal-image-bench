@@ -148,6 +148,8 @@ git commit -m "Submit my_task with its selected evaluation"
 
 `gib submit` checks the run files against `evaluation.json` and writes the ID to `[submission] evaluation` in `task.toml`. It creates `submission.json` with the selected run key, evaluated commit, model result and current reference scores. If the task changed, the command verifies the new images, scoring and robot solution. Supply `--verification "$VERIFY_DIR"` to reuse a matching verification. Submission never calls a model.
 
+If the upstream simulator changes after you submit, keep your original commits. Fetch full history from the trusted upstream and run `python -IB scripts/check-pr.py origin/main HEAD` from the repository root when `origin/main` is the trusted branch. This supplies the upstream history that a local `gib check --submission` on an unmerged branch lacks. The static check never runs the task. A merge commit preserves the task branch and the base used to validate its package. Rewriting the evaluated commit breaks that link. See [historical submissions](docs/architecture.md#historical-submissions).
+
 ## PR description
 
 Open a PR containing only the task folder. Use the title `Add task <task_id>: <brief>`, replacing the placeholders with the exact folder ID and a short description. For example, `Add task simplified_watch_assembly: Fit the gear train, bridge and crown`.

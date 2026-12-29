@@ -215,6 +215,85 @@ class Admission(unittest.TestCase):
         for bad in ("Add task Unit case: Fit a gear", "Add task other: Fit a gear", "Add task unit_case: "):
             self.assertIn("PR title", check(self.base, bad).stderr)
 
+    def old_submission(self):
+        """Create a submitted task on an earlier, real Git tree, then advance the upstream runtime."""
+        from gib.registry.branch import ALLOWED, RUNTIME
+
+        original = self.sha
+        self.git("checkout", "-q", "--detach", self.base)
+        runtime = self.root.parent / "src/gib/runtime"
+        runtime.mkdir(parents=True)
+        for name in ALLOWED:
+            (runtime / name).write_bytes(b"# prior edition\n" + (RUNTIME / name).read_bytes())
+        self.git("add", "src")
+        self.git("commit", "-qm", "Earlier simulator")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("restore", "--source", original, "--worktree", "--", "tasks")
+        self.commit()
+        self.entry["simulator_sha256"] = digest(lambda name: (runtime / name).read_bytes())
+        self.verification.update(self.entry)
+        write_json(self.run / "verification.json", self.verification)
+        self.launch("codex", ASTRA, "high")
+        (self.task.path / "README.md").write_text("Example")
+        self.review_frame(self.task.path)
+        write_json(self.task.path / "submission.json", self.packet())
+        self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        for name in ALLOWED:
+            (runtime / name).write_bytes((RUNTIME / name).read_bytes())
+        self.git("commit", "-qam", "New simulator")
+        self.upstream = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.sha)
+
+    def test_old_submission_survives_upstream_sync_and_release(self):
+        self.old_submission()
+        validator = Path(__file__).resolve().parents[1] / "scripts/check-pr.py"
+        for sync in (False, True):
+            if sync:
+                self.git("merge", "-q", "--no-ff", self.upstream)
+            subprocess.check_output(
+                [sys.executable, "-IB", validator, self.upstream, "HEAD"], cwd=self.root.parent
+            )
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.upstream)
+        self.git("merge", "-q", "--no-ff", head)
+        self.git("commit", "-qm", "Later main update", "--allow-empty")
+        (row,) = freeze(self.root)["tasks"]
+        self.assertEqual(row["simulator_sha256"], digest())
+        self.assertEqual(row["verified_simulator_sha256"], self.entry["simulator_sha256"])
+        packet = self.task.path / "submission.json"
+        packet.write_bytes(packet.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "committed packet"):
+            freeze(self.root)
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "intact task merge"):
+            freeze(self.root)
+
+    def test_old_base_does_not_cover_changed_inputs_or_resigned_packet(self):
+        self.old_submission()
+        self.git("merge", "-q", "--no-ff", self.upstream)
+        (self.task.path / "score.py").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "committed submission"):
+            check_packet(self.task, upstream=self.upstream)
+        packet = self.task.path / "submission.json"
+        write_json(packet, dict(read(packet), task_sha256=self.task.digest()))
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "simulator_sha256"):
+            check_packet(self.task, upstream=self.upstream)
+
+    def test_reverted_runtime_change_cannot_supply_its_own_baseline(self):
+        self.old_submission()
+        runtime = self.root.parent / "src/gib/runtime/dynamics.py"
+        self.git("restore", "--source", self.upstream, "--worktree", "--", "src")
+        packet = self.task.path / "submission.json"
+        packet.write_bytes(packet.read_bytes() + b"\n")
+        self.git("commit", "-qam", "Change source and packet together")
+        self.git("restore", "--source", self.base, "--worktree", "--", "src")
+        self.git("commit", "-qam", "Hide source change")
+        self.assertTrue(runtime.read_bytes().startswith(b"# prior edition"))
+        with self.assertRaisesRegex(ValueError, "only its own task folder"):
+            check_packet(self.task, upstream=self.upstream)
+
     def test_pack_renamed_task_reuses_verification(self):
         from types import SimpleNamespace
         from unittest.mock import patch

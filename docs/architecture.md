@@ -64,6 +64,12 @@ evaluation = "261228-114523-my_task-eval-claude-a54db23c2f10"
 
 `gib pack tasks/my_task --run "$RUN_DIR"` accepts a full run path and applies the same checks. Replay and rescoring use the original task and platform revision.
 
+### Historical submissions
+
+CI checks a single task against the current upstream ID list and review rules. For a stock task verified on an earlier simulator, the validator locates the commit that last introduced its `submission.json` on the task branch’s first-parent history. It rechecks the committed task inputs, the exact packet and the evaluated ancestor at that commit. It computes the simulator digest from source blobs at the unique merge base with the trusted upstream, which must lie on the upstream first-parent history. This reads Git data without executing historical code. Synchronizing upstream while keeping the package intact preserves this evidence. Changed inputs require a matching submission. A new packet establishes a new baseline.
+
+Use a normal two-parent merge, with upstream first, and keep the reviewed task tree intact. After integration, `gib freeze` recovers those parents from the merge that introduced the packet. Shallow history, ambiguous ancestry, conflict edits to the merged task and squash or rebase operations that lose this provenance cannot establish historical admission. Use the current simulator for a fresh verification if the evidence is unavailable. Task-specific Newton patches must still apply to the active runtime. Releases bind `simulator_sha256` to the runtime that will execute the suite and record a different admission digest as `verified_simulator_sha256`.
+
 ## A task-specific Newton patch
 
 Keep a clean copy of the benchmark revision for verification. Develop your change in a separate Git branch or worktree. Include the difference in this task's `sim/changes.patch`, together with `sim/reason.md` explaining its motivation, observable effects, reproduction and comparisons with the baseline. The submission PR changes only the task folder.

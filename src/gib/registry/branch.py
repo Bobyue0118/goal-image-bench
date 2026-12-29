@@ -11,10 +11,11 @@ RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
 ALLOWED = ("cord.py", "fabric.py", "dynamics.py")
 
 
-def digest():
+def digest(read=None):
     h = sha256()
     for name in ALLOWED:
-        h.update(name.encode() + b"\0" + (RUNTIME / name).read_bytes())
+        data = (RUNTIME / name).read_bytes() if read is None else read(name)
+        h.update(name.encode() + b"\0" + data)
     return h.hexdigest()
 
 
