@@ -43,8 +43,6 @@ class StreamDecisions:
     def __init__(self, *, limit_ns, evidence=None, frozen=None):
         if (evidence is None) == (frozen is None):
             raise ValueError("Expected exactly one source of decisions")
-        if evidence is not None and not evidence.v1:
-            raise ValueError("Expected Harness Adapter v1")
         self.limit = ns(limit_ns)
         if not self.limit or frozen == []:
             raise MissingEvidence("Expected a positive deadline and a nonempty decision stream")
@@ -217,7 +215,7 @@ class StreamDecisions:
             return self._pending
         ev = self.evidence
         if ev:
-            with ev.condition:
+            with ev.lock:
                 ev.refresh()
                 if ev.violations:
                     raise MissingEvidence("Prohibited native tool")
@@ -273,7 +271,7 @@ class StreamDecisions:
             self.groups[-1]["resume"] = "now"
         if self.evidence:
             self.evidence.refresh(final=True)
-            with self.evidence.condition:
+            with self.evidence.lock:
                 certify(self.evidence, self.groups, timed_out=end == self.limit)
                 for k, rpc in self.rpc.items():
                     if self.finishes[k] < self.limit and rpc not in self.evidence.returned:

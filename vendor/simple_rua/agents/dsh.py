@@ -40,7 +40,7 @@ class DeepSeek(ProbedHarness):
         env = self.environment()
         test_url = self.test_url
         patch = self.home / "robot.patch.yml"
-        v1 = getattr(getattr(self, "evaluation", None), "v1", False)
+        v1 = hasattr(self, "evaluation")
         profile = dsh_profile(self.robot(opening), self.model, test_url, v1=v1, effort=self.effort)
         patch.write_text(json.dumps(profile))
         env["DSH_HOME"] = str(self.home/".dsh")
@@ -57,8 +57,6 @@ class DeepSeek(ProbedHarness):
         return Launch(argv, env, "robot_paths")
 
     def configure_evaluation(self, launch):
-        if not self.evaluation.v1:
-            raise ValueError("Audited DSH requires Harness Adapter v1")
         # Keep pre-v1 sessions and archived traces on their original exit semantics.
         self.submitted = self._submitted_v1
         self.session_id = self.turn_end = self.final = None

@@ -13,6 +13,7 @@ from simple_rua.environment import TaskSpec
 from simple_rua.recording.capture import Recorder
 from simple_rua.recording.driver import TargetDriver
 from simple_rua.recording.host import frame_events
+from simple_rua.recording.stream import WAIT, Boundary
 from simple_rua.tools.bridge import Bridge
 
 
@@ -46,9 +47,8 @@ class RecordingTest(unittest.TestCase):
         env = SimpleNamespace(spec=spec, render_sample=lambda r: np.full_like(start, r["tick"]),
                               evaluate=lambda r, t: self.scores.append(r["tick"]), public_state=lambda s: s)
         self.target = 0
-        self.poll = lambda now: None
         source = SimpleNamespace(before=lambda *args: self.target, after=lambda *args: None,
-                                 finish=lambda now: self.target, poll=lambda now: self.poll(now))
+                                 finish=lambda now: self.target)
         self.d = Driver(env, source)
         self.bridge = Bridge(self.root, self.d, lambda kind, **kw: self.log.append((kind, kw)),
                              shell=True, driver=self.d)
@@ -93,17 +93,18 @@ class RecordingTest(unittest.TestCase):
     def test_idle_polls_leave_physics_and_rendering_unchanged(self):
         rounds = 0
 
-        def handle():
+        def handle(timeout):
             nonlocal rounds
             rounds += 1
             self.assertLessEqual(rounds, 5)
             self.assertEqual((self.d.now, self.d.runtime.tick, self.rec.count), (0, 0, 1))
             self.assertEqual(self.scores, [0])
-            if rounds == 1:
-                self.bridge.call("clock", {})
+            self.assertEqual(self.d.read_clock()["elapsed_s"], 0)
 
-        self.server.handle_request = handle
-        self.poll = lambda now: self.d.clock.limit if rounds == 5 else None
+        self.server.queue = []
+        self.server.poll = handle
+        self.d.source.streaming = True
+        self.d.source.plan = lambda packet: Boundary("finish", self.d.clock.limit) if rounds == 5 else WAIT
         self.assertEqual(list(self.stream), [])
         self.assertTrue(self.d.timed_out)
         self.assertEqual(self.d.runtime.tick, 250)

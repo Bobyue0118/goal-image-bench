@@ -22,10 +22,7 @@ class Antigravity(GeminiAdapter, Harness):
 
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
-        if ev.v1:
-            self.observe_native(event)
-        elif event.get("step_update", {}).get("step_type") == "agent_response":
-            ev.changed()
+        self.observe_native(event)
         step = event.get("step_update", {})
         if step.get("step_type") == "tool":
             tool = step.get("tool_name")
@@ -34,17 +31,6 @@ class Antigravity(GeminiAdapter, Harness):
                     ev.native(tool, step["step_index"], step["state"] == "ACTIVE", stamp)
             else:
                 ev.check_tool(tool, "mcp_robot_")
-
-    def receipts(self, timed_out):
-        if self.evaluation.v1:
-            return self.adapter_receipts(timed_out)
-        permissions = self.evaluation.trace / "permissions.jsonl"
-        if permissions.exists():
-            for line in permissions.read_text().splitlines():
-                rule = json.loads(line)
-                if rule["decision"] == "deny":
-                    self.evaluation.violations.add(rule["name"])
-        return super().receipts(timed_out)
 
     @classmethod
     def model_requests(cls, trace):
@@ -97,7 +83,7 @@ class Antigravity(GeminiAdapter, Harness):
         robot, tools = self.robot(opening), opening.tools
         prompt = opening.prompt()
         login = not test_url and os.getenv("AGY_USE_LOGIN") == "1"
-        v1 = getattr(getattr(self, "evaluation", None), "v1", False)
+        v1 = hasattr(self, "evaluation")
         if v1:
             self.prepare_adapter(login)
         if login and not host.AGY_LOGIN:

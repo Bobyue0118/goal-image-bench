@@ -174,33 +174,13 @@ class Harness(ABC):
         """Check native tool use and signal new evidence to the session."""
         raise NotImplementedError
 
-    def live_requests(self):
-        trace = self.evaluation.trace
-        if (trace / self.trace_name).is_file():
-            yield from self.model_requests(trace)
-
-    @staticmethod
-    def ready(requests, through_ns, final):
-        from simple_rua.recording.decisions import MissingEvidence
-        if all(r.status == "completed" for r in requests):
-            return True
-        if final or any(r.status in ("cancelled", "failed") for r in requests):
-            raise MissingEvidence("Missing or failed provider request")
-        return False
-
     def receipts(self, timed_out):
         ev = self.evaluation
         requests = ev.requests()
-        if ev.v1:
-            if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
-                ev.failures.add("incomplete_telemetry")
-            return [dict(request=r.id, model=r.model, effort=self.effort, effort_source="invocation",
-                         tier=None, timing_source=r.timing_source, status=r.status) for r in requests]
-        if (not requests or ev.inflight or any(
-                r.status != "completed" or r.start_ns is None or r.end_ns is None for r in requests)):
+        if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")
         return [dict(request=r.id, model=r.model, effort=self.effort, effort_source="invocation",
-                     tier=None, timing_source=r.timing_source) for r in requests if r.status == "completed"]
+                     tier=None, timing_source=r.timing_source, status=r.status) for r in requests]
 
     @classmethod
     def check_launch(cls, argv, model, effort):

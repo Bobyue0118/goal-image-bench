@@ -173,7 +173,6 @@ class TargetDriver:
 
     def stream(self, stop, server, recorder, bridge):
         self.stop, self.recorder, self.bridge = stop, recorder, bridge
-        poll = getattr(self.source, "poll", None)
         with self.open_runtime(stop) as self.runtime:
             yield self.sample()
             if getattr(self.source, "streaming", False) is True:
@@ -182,10 +181,6 @@ class TargetDriver:
             else:
                 while not stop.is_set():
                     server.handle_request()
-                    if poll is not None and not stop.is_set():
-                        target = poll(self.now)
-                        if target is not None and target >= self.clock.limit:
-                            self.until(self.clock.limit)
                 start = self.now
                 if not self.timed_out:
                     self.until(self.source.finish(self.now))

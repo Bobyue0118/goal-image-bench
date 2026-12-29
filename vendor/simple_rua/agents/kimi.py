@@ -39,8 +39,6 @@ class Kimi(ProbedHarness):
     resume_condition = staticmethod(all_results)
 
     def prepare(self, opening: Opening):
-        if hasattr(self, "evaluation") and not self.evaluation.v1:
-            raise ValueError("Kimi Code requires Harness Adapter v1")
         env = self.environment()
         home = self.home / ".kimi-code"
         home.mkdir()

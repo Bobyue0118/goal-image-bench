@@ -88,8 +88,10 @@ def run_episode(run, p, entry, *, requests=None, live=None, schema=FORMAT):
             write_json(trace / "input.json", dict(schema=schema, requests=requests))
             if schema == STREAM:
                 write_json(trace / "adapter.json", dict(version=1, harness="replay"))
-        clock = StreamDecisions if live or schema == STREAM else Decisions
-        source = clock(limit_ns=limit, evidence=evidence, frozen=requests)
+        if live or schema == STREAM:
+            source = StreamDecisions(limit_ns=limit, evidence=evidence, frozen=requests)
+        else:
+            source = Decisions(limit_ns=limit, frozen=requests)
         driver = Driver(env, source)
         write_json(run / "entry.json", dict(entry, agent=agent, model=model, effort=effort))
         started = time.monotonic_ns()

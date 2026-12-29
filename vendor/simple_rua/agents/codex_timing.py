@@ -68,7 +68,7 @@ def requests(trace):
         yield from reconstruct(map(json.loads, stream))
 
 
-def reconstruct(batches, *, live=False):
+def reconstruct(batches):
     spans, signals = {}, set()
     for batch in batches:
         for row in batch["records"]:
@@ -100,8 +100,6 @@ def reconstruct(batches, *, live=False):
         outer = next((r for r, _ in group if r["name"] == "try_run_sampling_request"), None)
         sends = sorted(((r, o) for r, o in group if r["name"] == "stream_request"),
                        key=lambda pair: pair[0]["start"])
-        if live and not sends:
-            continue  # Parent and usage batches may arrive before the dispatch.
         # Multiple dispatches under one sampling span are separate attempts.
         for i, (send, offset) in enumerate(sends or [(None, group[0][1])]):
             first = send or outer or group[0][0]
@@ -130,8 +128,7 @@ def reconstruct(batches, *, live=False):
 
     # SSE logs may lack IDs. Never assign a signal to overlapping windows.
     for at, kind in sorted(signals):
-        hits = [(offset, row) for lo, hi, offset, row in windows
-                if lo <= at and (live if hi is None else at <= hi)]
+        hits = [(offset, row) for lo, hi, offset, row in windows if hi is not None and lo <= at <= hi]
         if len(hits) == 1:
             offset, row = hits[0]
             row.points.setdefault(kind, at+offset)

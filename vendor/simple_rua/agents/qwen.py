@@ -41,8 +41,6 @@ class Qwen(ProbedHarness):
 
     def configure_evaluation(self, launch):
         ev = self.evaluation
-        if not ev.v1:
-            raise ValueError("Qwen Code requires Harness Adapter v1 for formal evaluation")
         url = launch.argv[5].rstrip("/")
         endpoint = urlsplit(url)
         if not self.test_url and (endpoint.scheme != "https" or endpoint.netloc not in {

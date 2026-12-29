@@ -27,10 +27,9 @@ def relay(agent, base, prepare, auth_header):
     secret = "Bearer " + token if auth_header == "Authorization" else token
     evidence = getattr(agent, "evaluation", None)
     errors = []
-    v1 = evidence and evidence.v1
-    on_start = getattr(agent, "provider_start", None) if v1 else None
-    on_chunk = getattr(agent, "provider_chunk", None) if v1 else None
-    on_end = getattr(agent, "provider_end", None) if v1 else None
+    on_start = getattr(agent, "provider_start", None) if evidence else None
+    on_chunk = getattr(agent, "provider_chunk", None) if evidence else None
+    on_end = getattr(agent, "provider_end", None) if evidence else None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -46,8 +45,6 @@ def relay(agent, base, prepare, auth_header):
                 payload = json.dumps(body).encode()
                 remote = (HTTPConnection if local else HTTPSConnection)(target.hostname, target.port, timeout=90)
                 try:
-                    if evidence and not v1:
-                        evidence.begin_request()
                     start = time.monotonic_ns()
                     request_id = f"request-{start}"
                     if on_start:
@@ -71,12 +68,10 @@ def relay(agent, base, prepare, auth_header):
                     if usage:
                         row["usage"] = usage
                     print(json.dumps(row), file=stream, flush=True)
-                    if evidence and not v1:
-                        evidence.end_request(ModelRequest(**row))
                 finally:
                     remote.close()
             except Exception as exc:
-                if v1:
+                if evidence:
                     evidence.fail(f"Provider relay failed: {type(exc).__name__}")
                 errors.append(exc)
                 self.send_error(502)

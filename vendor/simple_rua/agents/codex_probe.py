@@ -54,7 +54,8 @@ class CodexProbe:
             raise MissingEvidence(f"Unsupported Codex timing version {version}")
         self.ev = ev
         self.skew, self.offset = min(calibrate() for _ in range(8))
-        self.pos = self.batch = 0
+        self.pos = 0
+        self.receipts = []
         self.terminals = []
         self.disconnects = set()
         self.failed_streams = {}
@@ -140,6 +141,8 @@ class CodexProbe:
                 index = bisect_right(self.terminals, row["end"]) - 1
                 if index in self.disconnects and row["start"] <= self.terminals[index]:
                     put(self.failed_streams, index, ((row["trace"], row["parent"]), row["end"]))
+            elif kind == "completed" and "tier" in row:
+                self.receipts.append(dict(row))
             elif kind == "disconnected":
                 self.failure_logs.add(row["at"])
             elif row.get("name") == "handle_responses" and row["usage"]:
@@ -174,9 +177,8 @@ class CodexProbe:
             # These synchronous markers are written before the corresponding
             # usage spans can be exported. They disambiguate reordered batches.
             self._drain()
-            while self.batch < len(self.ev.batches):
-                self._batch(self.ev.batches[self.batch])
-                self.batch += 1
+            while self.ev.batches:
+                self._batch(self.ev.batches.popleft())
             self._publish()
         except (KeyError, ValueError, OSError, MissingEvidence) as exc:
             self.ev.fail(f"Invalid Codex telemetry: {exc}")

@@ -54,7 +54,7 @@ class Driver(TargetDriver):
 
 
 class Deployment(unittest.TestCase):
-    def boot(self, *, first=20_000_000, final=0, limit=900, image_ns=0, poll=None):
+    def boot(self, *, first=20_000_000, final=0, limit=900, image_ns=0):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -69,7 +69,7 @@ class Deployment(unittest.TestCase):
         env = SimpleNamespace(spec=spec, render_sample=lambda _: spec.start, public_state=lambda x: x,
                               evaluate=lambda row, seconds: None)
         source = SimpleNamespace(before=lambda key, tool, sent, now: first if key == 1 else now,
-                                 after=lambda key, now: None, finish=lambda now: now + final, poll=poll)
+                                 after=lambda key, now: None, finish=lambda now: now + final)
         driver = Driver(env, source, image_ns=image_ns)
         self.bridge = Bridge(root, driver, lambda kind, **event: self.events.append((kind, event)),
                              shell=True, driver=driver)
@@ -160,9 +160,9 @@ class Deployment(unittest.TestCase):
         self.assertEqual(driver.now, 135_000_000)
         self.finish()
 
-    def test_cutoff_on_poll_or_submission(self):
-        driver = self.boot(poll=lambda now: 10 * NS, limit=1)
-        self.assertEqual(list(self.stream), [])
+    def test_cutoff_on_submission(self):
+        driver = self.boot(final=10 * NS, limit=1)
+        self.finish()
         self.assertEqual((driver.now, driver.timed_out), (NS, True))
         driver = self.boot(final=NS, limit=1)
         self.finish()

@@ -63,7 +63,7 @@ class AdapterEvidence:
     """Collectors can report facts late. Never backdate evidence to its receipt time."""
 
     def __init__(self):
-        self.condition = threading.Condition()
+        self.lock = threading.RLock()
         self.failures = set()
         self.starts, self.ends, self.calls = {}, {}, {}
         self.bindings, self.deliveries = {}, {}
@@ -74,20 +74,15 @@ class AdapterEvidence:
         self._log = []
 
     def fail(self, reason):
-        with self.condition:
+        with self.lock:
             self._error = self._error or str(reason)
             self.failures.add("adapter_evidence")
-            self.condition.notify_all()
 
     def _record(self, kind, **row):
         self._log.append(dict(kind=kind, recorded_ns=time.monotonic_ns(), **row))
-        self.changed()
-
-    def changed(self):
-        self.condition.notify_all()
 
     def emit(self, event):
-        with self.condition:
+        with self.lock:
             try:
                 rid = identity(event.request_id)
                 ns(event.at_ns)
@@ -140,7 +135,7 @@ class AdapterEvidence:
                 raise
 
     def bind(self, call_id, rpc_id, sent_ns, *, request_id=None):
-        with self.condition:
+        with self.lock:
             try:
                 if request_id is not None:
                     identity(request_id)
@@ -151,7 +146,7 @@ class AdapterEvidence:
                 raise
 
     def delivered(self, call_id, at_ns, *, request_id=None):
-        with self.condition:
+        with self.lock:
             try:
                 if request_id is not None:
                     identity(request_id)
@@ -163,7 +158,7 @@ class AdapterEvidence:
 
     def observe_rpc(self, meta, rpc_id, at_ns):
         """An authenticated stdio ingress. Do not infer identity from a tool or its arguments."""
-        with self.condition:
+        with self.lock:
             if rpc(rpc_id) in self.ingress:
                 raise MissingEvidence(f"Reused robot RPC identity {rpc_id!r}")
             self.ingress[rpc_id] = ns(at_ns)
@@ -182,14 +177,14 @@ class AdapterEvidence:
                 observe(meta, rpc_id, at_ns)
 
     def mark_returned(self, rpc_id):
-        with self.condition:
+        with self.lock:
             self.returned[rpc_id] = time.monotonic_ns()
             self._record("returned", rpc_id=rpc_id, at_ns=self.returned[rpc_id])
 
     def read_probe(self, path, *, journal=False):
         """Read each complete record once, retaining an unfinished last line for the next poll."""
         path = Path(path)
-        with self.condition:
+        with self.lock:
             try:
                 source = self.probe_source(path)
                 if path not in self._offsets and not source.exists():
@@ -229,7 +224,7 @@ class AdapterEvidence:
         return self._buffers.get(path, path)
 
     def refresh(self, final=False):
-        with self.condition:
+        with self.lock:
             if self._error:
                 raise MissingEvidence(self._error)
             collect = getattr(getattr(self, "harness", None), "collect_evidence", None)

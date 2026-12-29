@@ -62,7 +62,7 @@ class Transcript:
         # JS Date has millisecond resolution. Intersect that tick with the
         # independently witnessed RPC interval, before looking at any later
         # dispatch. Use its lower bound consistently, even for sub-ms tools.
-        with self.ev.condition:
+        with self.ev.lock:
             matches = [rpc for rpc, (_, call, _) in self.ev.bindings.items() if call == cid]
             if len(matches) != 1 or matches[0] not in self.ev.returned:
                 raise ClaudeError("Missing unique Claude RPC return")

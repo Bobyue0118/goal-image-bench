@@ -164,7 +164,7 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
                       instruction=spec.instruction or "", robot=spec.get_robot_spec(), tools=sorted(bridge.allowed),
                       goal=bool(spec.goals), goals=spec.goal_list(), metadata=spec.metadata)
     evidence = getattr(harness, "evaluation", None)
-    buffered = evidence and evidence.v1 and getattr(harness, "probe_stderr", False)
+    buffered = evidence and getattr(harness, "probe_stderr", False)
     stderr = evidence.probe_file("stderr.log") if buffered else trace / "stderr.log"
     with (trace / "session.jsonl").open("x") as events, stderr.open("a" if buffered else "x") as err, \
             Recorder(out, spec) as recorder, ThreadPoolExecutor(1) as pool, termination(stop) as signals, \
@@ -215,7 +215,7 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
         finally:
             stop.set()
             if proc is not None:
-                deadline = bool(evidence and evidence.v1 and driver and driver.timed_out)
+                deadline = bool(evidence and driver and driver.timed_out)
                 stop_agent(proc, cleanup, deadline=deadline)
                 try:
                     code = future.result()

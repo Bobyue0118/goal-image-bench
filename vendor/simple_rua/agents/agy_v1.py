@@ -50,7 +50,7 @@ class GeminiAdapter:
 
     def provider_start(self, request_id, at_ns, body):
         ev = self.evaluation
-        with ev.condition:
+        with ev.lock:
             self.collect_evidence()
             self._require(not self.inference and not self.pending and not self.pre,
                           "Overlapping Antigravity requests or unavailable tool results")
@@ -70,7 +70,7 @@ class GeminiAdapter:
 
     def provider_end(self, request_id, at_ns, status):
         ev = self.evaluation
-        with ev.condition:
+        with ev.lock:
             self._require(request_id == self.inference, "Unknown Gemini response")
             self.inference = None
             if status != 200:
@@ -153,7 +153,7 @@ class GeminiAdapter:
 
     def observe_native(self, event):
         ev = self.evaluation
-        with ev.condition:
+        with ev.lock:
             if event["event"] == "init":
                 self._conversation(event["conversation_id"])
                 self._require(not self.initialized and event["init"]["model"] == self.model,
@@ -183,7 +183,7 @@ class GeminiAdapter:
                 self.last_end = replace(self.last_end, final=True)
                 ev.emit(self.last_end)
 
-    def adapter_receipts(self, timed_out):
+    def receipts(self, timed_out):
         ev = self.evaluation
         if (not self.initialized or not self.last_end or not self.provider_identity
                 or self.offset != self.probe.stat().st_size

@@ -21,8 +21,6 @@ class OpenCode(ProbedHarness):
     resume_condition = staticmethod(all_results)
 
     def configure_evaluation(self, launch):
-        if not self.evaluation.v1:
-            return launch
         if sys.platform != "linux" or self.version() != "opencode v2.6.3":
             raise ValueError("OpenCode timing requires Linux and opencode v2.6.3")
         self.attempts = []
@@ -43,8 +41,6 @@ class OpenCode(ProbedHarness):
 
     def receipts(self, timed_out):
         ev = self.evaluation
-        if not ev.v1:
-            return super().receipts(timed_out)
         rows, _ = self.checked_probe(timed_out, submitted=self.stopped)
         if not rows or len(rows) != len(self.attempts):
             ev.failures.add("missing_opencode_attempt")
@@ -63,7 +59,7 @@ class OpenCode(ProbedHarness):
         part = event.get("part", {})
         if part.get("type") == "tool" or event.get("type") == "tool_use":
             self.evaluation.check_tool(part.get("tool"), "robot_")
-        if self.evaluation.v1 and event.get("type") == "step_finish" and part.get("reason") == "stop":
+        if event.get("type") == "step_finish" and part.get("reason") == "stop":
             self.stopped = True
 
     @classmethod

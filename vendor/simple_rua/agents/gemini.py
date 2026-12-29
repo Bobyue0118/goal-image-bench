@@ -44,7 +44,7 @@ def provider(agent, opening):
     def configure(path, body):
         if not re.fullmatch(r"/v1beta/models/[\w.-]+:streamGenerateContent\?alt=sse", path):
             raise ValueError("Unexpected Gemini endpoint")
-        if getattr(getattr(agent, "evaluation", None), "v1", False):
+        if hasattr(agent, "evaluation"):
             identity = check_model(agent.model, path, body)
             if agent.provider_identity and agent.provider_identity != identity:
                 raise ValueError("Antigravity changed Gemini model or thinking level")

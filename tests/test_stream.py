@@ -278,7 +278,7 @@ class StreamTest(unittest.TestCase):
         self.assertIsNone(self.ev.requests()[0].end_ns)
         with self.assertRaises(MissingEvidence):
             self.ev.requests(final=True)
-        with self.assertRaises(MissingEvidence):
+        with self.assertRaises(TypeError):
             self.ev.requests(through_ns=self.zero)
 
     def test_probe_keeps_cursor_across_close_and_preserves_exact_bytes(self):

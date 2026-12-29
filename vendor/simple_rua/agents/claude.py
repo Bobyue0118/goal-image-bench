@@ -29,51 +29,21 @@ class Claude(Harness):
         if argv[argv.index("--effort") + 1] != effort:
             raise ValueError("Incorrect Claude effort")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.timing_events = []
-
-    def live_requests(self):
-        from .claude_timing import join
-        return join(self.parse(self.timing_events), self.evaluation.batches)
-
     def observe_evaluation(self, event, stamp):
-        ev = self.evaluation
-        if ev.v1:
-            try:
-                self.transcript.observe(event, stamp)
-            except (KeyError, TypeError, ValueError) as exc:
-                ev.fail(str(exc) if isinstance(exc, ClaudeError) else
-                        f"Claude native evidence mismatch ({type(exc).__name__})")
-            return
-        kind = event.get("type")
-        if kind == "assistant":
-            # Exclude text, tool input and images from the online clock's working set.
-            msg = event["message"]
-            native = dict(event, message={k: msg[k] for k in ("id","model","usage") if k in msg})
-        elif (event.get("status") == "requesting" or kind == "stream_event"
-              and event["event"]["type"] in ("message_start", "message_delta", "message_stop")):
-            native = event
-        else:
-            return
-        with ev.condition:
-            self.timing_events.append(dict(mono_ns=stamp, event=native))
-            ev.changed()
-        if kind == "assistant":
-            for block in event["message"]["content"]:
-                if block["type"] in ("tool_use", "server_tool_use"):
-                    ev.check_tool(block.get("name"), "mcp__robot__")
+        try:
+            self.transcript.observe(event, stamp)
+        except (KeyError, TypeError, ValueError) as exc:
+            self.evaluation.fail(str(exc) if isinstance(exc, ClaudeError) else
+                                 f"Claude native evidence mismatch ({type(exc).__name__})")
 
     def instrument(self, launch):
-        evidence = getattr(self, "evaluation", None)
-        if evidence and evidence.v1:
+        if hasattr(self, "evaluation"):
             self.transcript = Transcript(self)
             launch.env["ANTHROPIC_BASE_URL"] = self.stack.enter_context(messages(self, launch))
             return launch
         from simple_rua.recording.otlp import collector
         from .claude_timing import select
-        url = self.stack.enter_context(collector(self.out / "trace/claude-timing.jsonl", select,
-                                               receive=evidence.receive if evidence else None))
+        url = self.stack.enter_context(collector(self.out / "trace/claude-timing.jsonl", select))
         launch.env.update(CLAUDE_CODE_ENABLE_TELEMETRY="1", CLAUDE_CODE_ENHANCED_TELEMETRY_BETA="1",
                           OTEL_METRICS_EXPORTER="none", OTEL_TRACES_EXPORTER="otlp", OTEL_LOGS_EXPORTER="otlp",
                           OTEL_EXPORTER_OTLP_PROTOCOL="http/json",

@@ -102,8 +102,7 @@ class Codex(Harness):
 
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
-        if ev.v1:
-            self.probe.observe(event)
+        self.probe.observe(event)
         kind = event.get("type")
         if kind not in ("item.started", "item.completed"):
             return
@@ -122,40 +121,20 @@ class Codex(Harness):
                      "image_generation") or tool:
             ev.violations.add(str(tool or typ))
 
-    def live_requests(self):
-        from .codex_timing import reconstruct
-        return reconstruct(self.evaluation.batches, live=True)
-
-    @staticmethod
-    def ready(requests, through_ns, final):
-        # A later sampling_end can rule out an earlier response. Do not wait
-        # for the outer span, which may depend on the tool being scheduled.
-        latest = requests[-1]
-        return final or (latest.status == "completed" and latest.start_ns <= through_ns
-                         and latest.points.get("sampling_end", through_ns) >= through_ns)
-
     def receipts(self, timed_out):
         ev = self.evaluation
-        if ev.v1:
-            self.probe.verify(timed_out)
-        stamps = [r for batch in ev.batches for r in batch["records"] if "signal" in r]
-        for r in stamps:
-            if r["signal"] in ("failed", "incomplete", "http_error"):
-                ev.failures.add(r["signal"])
-        receipts = [r for r in stamps if r["signal"] == "completed" and "tier" in r]
         requests = ev.requests()
-        if ev.v1:
-            # The exporter can deliver log batches out of order. Bind the service
-            # receipt inside the measured native attempt, once per completion.
-            completed = [r for r in requests if r.status == "completed"]
-            receipts = [dict(r) for r in sorted(receipts, key=lambda r: r["at"])]
-            for request, receipt in zip(completed, receipts):
-                if not request.start_ns <= receipt["at"] + self.probe.offset <= request.end_ns:
-                    ev.failures.add("codex_receipt_outside_attempt")
-                receipt["request"] = request.id
+        self.probe.verify(timed_out)
+        # Exporters can deliver logs out of order. Match each receipt to its source interval.
+        completed = [r for r in requests if r.status == "completed"]
+        receipts = sorted(self.probe.receipts, key=lambda r: r["at"])
+        for request, receipt in zip(completed, receipts):
+            if not request.start_ns <= receipt["at"] + self.probe.offset <= request.end_ns:
+                ev.failures.add("codex_receipt_outside_attempt")
+            receipt["request"] = request.id
         if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")
-        if len(receipts) != sum(r.status == "completed" for r in requests):
+        if len(receipts) != len(completed):
             ev.failures.add("missing_service_tier_receipt" if ev.fast else "missing_model_receipt")
         if ev.fast:
             for r in receipts:
@@ -178,7 +157,6 @@ class Codex(Harness):
         if evidence:
             # Export promptly even while an early tool is blocking the CLI.
             launch.env.update(OTEL_BSP_SCHEDULE_DELAY="50", OTEL_BLRP_SCHEDULE_DELAY="50")
-        if evidence and evidence.v1:
             from .codex_probe import CodexProbe, select_v1
             self.probe = CodexProbe(evidence, self.version())
             # Stream safe IDs before tool execution. OTLP alone can hold the
