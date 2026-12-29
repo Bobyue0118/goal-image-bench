@@ -192,6 +192,33 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(self.source.plan().at, 358)
         self.source.save(self.root, 358)
 
+    def test_repricing_preserves_the_online_winner_of_a_race(self):
+        race = AnyOf(ToolResult("1"), ToolResult("2"))
+        self.agent.dispatch_condition = lambda c, h: AllOf(race) if len(h) == 2 else Immediate()
+        self.agent.resume_condition = lambda e, h: race if h else Immediate()
+        a = self.call(1, 1, 1)
+        b = self.call(2, 1, 1, "observe")
+        c = self.call(3, 2, 2, "move_j")
+        self.end(3)
+        self.start(a)
+        self.start(b)
+        self.source.complete(1, 1)
+        self.ev.delivered("1", self.zero + 1)
+        self.assertEqual(self.start(c), 2)
+        self.source.complete(2, 5)
+        self.source.complete(3, 22)
+        self.ev.delivered("2", self.zero + 5)
+        self.ev.delivered("3", self.zero + 22)
+        self.next_attempt(3, duration=25)
+        self.assertEqual(self.source.plan().at, 28)
+        self.source.save(self.root, 28)
+        rows = list(self.source.costs.values())
+        # The script won at 1. Charging 8 moves its dependents to 9, even
+        # though the observation would now be available sooner at 5.
+        result = schedule(self.source.groups, rows, {1: 8}, limit=NS)
+        self.assertEqual(result, (34, {1: 1, 2: 1, 3: 9}))
+        self.assertEqual(schedule(self.source.groups, rows, limit=NS)[0], 28)
+
     def test_failed_attempt_and_backoff_both_count(self):
         self.ev.emit(InferenceEnded("a", self.zero + 200, (), False, "failed"))
         self.next_attempt(900)

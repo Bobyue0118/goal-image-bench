@@ -75,6 +75,17 @@ def executed_script(call):
     return call.get("tool") == "run" and not call.get("rejected")
 
 
+def _selected(gate, online):
+    """Reprice only the predecessor that won online. A tie keeps declaration order."""
+    if online is not None and isinstance(gate, dict):
+        if "any" in gate:
+            winner = min(gate["any"], key=lambda term: ready(term, *online))
+            return _selected(winner, online)
+        if "all" in gate:
+            return {"all": [_selected(term, online) for term in gate["all"]]}
+    return gate
+
+
 def schedule(groups, rows, scripts=None, *, limit):
     """Rebuild the original graph or reprice its executed scripts, without changing the cut."""
     if not groups or type(limit) is not int or limit <= 0:
@@ -93,10 +104,10 @@ def schedule(groups, rows, scripts=None, *, limit):
     return _schedule(groups, by_id, None, limit, {})
 
 
-def _schedule(groups, by_id, scripts, limit, bases):
+def _schedule(groups, by_id, scripts, limit, prefix):
     starts, seen, rpcs = {}, set(), set()
     base = actuator = last_issue = finish = 0
-    prev, end, results = None, 0, {}
+    prev, end, results, online = None, 0, {}, None
     for i, group in enumerate(groups):
         rid = group["request"]
         if not isinstance(rid, str) or not rid or rid in seen:
@@ -105,18 +116,17 @@ def _schedule(groups, by_id, scripts, limit, bases):
         if "cutoff" in group and i != len(groups) - 1:
             raise MissingEvidence("Request after the episode cutoff")
         if prev is not None:
-            predecessor = release(prev["resume"], end, results, end, group["delay_ns"])
+            predecessor = release(_selected(prev["resume"], online), end, results, end, group["delay_ns"])
             if predecessor is None or prev["final"]:
                 raise MissingEvidence("Illegal inference restart")
             base = predecessor
         elif ns(group["delay_ns"]) != 0:
             raise MissingEvidence("The first request fixes the clock origin")
         length = ns(group["duration_ns"])
-        if scripts is None:
-            bases[rid] = base
-        else:
-            length = min(length, max(0, limit - bases[rid]))
-            base -= max(0, bases[rid] - limit)
+        if scripts is not None:
+            original_base, online = prefix[rid]
+            length = min(length, max(0, limit - original_base))
+            base -= max(0, original_base - limit)
         end = base + length
         if group["outcome"] not in ("completed", "failed", "cancelled") or type(group["final"]) is not bool:
             raise MissingEvidence("Invalid attempt outcome")
@@ -143,7 +153,7 @@ def _schedule(groups, by_id, scripts, limit, bases):
             gate = call["dispatch"]
             if call["upper_bound"] and (offset != length or not requires_end(gate)):
                 raise MissingEvidence("Unproved upper bound")
-            issue = release(gate, end, results, base + offset, call["delay_ns"])
+            issue = release(_selected(gate, online), end, results, base + offset, call["delay_ns"])
             if issue is None:
                 raise MissingEvidence("Unresolved dispatch dependency")
             if scripts is None:
@@ -169,7 +179,9 @@ def _schedule(groups, by_id, scripts, limit, bases):
                     duration = ns(scripts[key])
             results[key] = service + duration
             finish = max(finish, results[key])
-        ready(group["resume"], end, results)
+        if scripts is None:
+            ready(group["resume"], end, results)
+            prefix[rid] = base, (end, results)
         finish = max(finish, end)
         prev = group
     if starts.keys() != by_id.keys():
@@ -182,15 +194,15 @@ def _schedule(groups, by_id, scripts, limit, bases):
             raise MissingEvidence("Cutoff command outside its response")
         if boundary["upper_bound"] and (offset != prev["duration_ns"] or not requires_end(boundary["dispatch"])):
             raise MissingEvidence("Unproved cutoff emission bound")
-        target = release(boundary["dispatch"], base + prev["duration_ns"], results, base + offset,
+        target = release(_selected(boundary["dispatch"], online), base + prev["duration_ns"], results, base + offset,
                          boundary["delay_ns"])
         if target is None or target < limit:
             raise MissingEvidence("Unproved deadline")
         if scripts is None:
-            bases[None] = target
+            prefix[None] = target
         # The part of the dispatch delay after D was never executed. Preserve
         # only the causal shift of the observed prefix under new script costs.
-        finish = max(finish, limit + target - bases[None])
+        finish = max(finish, limit + target - prefix[None])
     if scripts is None and finish < limit and not prev["final"]:
         raise MissingEvidence("A natural end requires an explicit submission")
     return (min(limit, finish) if scripts is None else finish), starts

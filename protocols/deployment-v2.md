@@ -30,7 +30,7 @@ The model, its official API service and its Harness are evaluated together. Meas
 
 ## Audit and eligibility
 
-Every executed run-tool script is archived and charged, including failures. Online tool time for scripts is zero. After the episode the evaluator serializes audit jobs per user on the host, reconstructs inputs and runs three complete rounds on two available logical CPUs with single-threaded numerical libraries. The round with the median **total** determines script cost. The inclusive budget is `time_limit_s * 20_000_000` nanoseconds. The 420 s and 900 s limits therefore give 8.4 s and 18 s respectively.
+Every executed run-tool script is archived and charged, including failures. Online tool time for scripts is zero. After the episode the evaluator serializes audit jobs per user on the host, reconstructs inputs and runs three complete rounds on two available logical CPUs with single-threaded numerical libraries. The first round with the median **total** determines script cost. The inclusive budget is `time_limit_s * 20_000_000` nanoseconds. The 420 s and 900 s limits therefore give 8.4 s and 18 s respectively.
 
 Each replay starts in an independent snapshot of the original working directory. The recording preserves the exact command. When it begins with a literal `cd <original-work-directory> && ` using the shell-quoted recorded path, replay binds that initial `cd` to the restored directory. Paths elsewhere in the command are left untouched. Every call in every round must return the same exit code as the live call, including nonzero codes. A mismatch stops the audit before it can issue a timing report.
 

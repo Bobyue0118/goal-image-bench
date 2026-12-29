@@ -84,6 +84,11 @@ class ScriptReplayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing live exit code"):
             ScriptPackage(self.root)
 
+    def test_first_trial_with_median_total_breaks_a_tie(self):
+        trials = [[dict(call=k, exit_code=0, duration_ns=t) for k, t in enumerate(pair, 1)]
+                  for pair in ((10, 20), (20, 10), (25, 15))]
+        self.assertEqual(audit._select_trial([(1, 0), (2, 0)], trials), ([30, 30, 40], 0))
+
     def test_saved_report_must_select_the_complete_median_trial(self):
         event = dict(event="tool.end", shell_start_ns=0, id=7, result=dict(data=dict(exit_code=1)))
         (self.base / "session.jsonl").write_text(json.dumps(event) + "\n")

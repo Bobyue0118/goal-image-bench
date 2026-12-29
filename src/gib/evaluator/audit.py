@@ -56,7 +56,7 @@ def _select_trial(expected, rounds):
         ):
             raise ValueError("Incomplete reference trial")
     totals = [sum(c["duration_ns"] for c in trial) for trial in rounds]
-    index = sorted(range(ROUNDS), key=totals.__getitem__)[ROUNDS // 2]
+    index = totals.index(sorted(totals)[ROUNDS // 2])
     return totals, index
 
 

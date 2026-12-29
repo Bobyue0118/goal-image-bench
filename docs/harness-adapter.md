@@ -48,7 +48,7 @@ The `Synchronization` protocol checks the presence of both functions before laun
 | `InferenceEnd(request_id)` | This response has ended |
 | `ToolResult(call_id)` | The named result is available to the Harness in this request |
 | `AllOf(*conditions)` | The latest required condition, with an empty conjunction equivalent to Immediate |
-| `AnyOf(*conditions)` | The earliest eligible condition in deployment time. At least one alternative is required. |
+| `AnyOf(*conditions)` | The first condition satisfied in deployment time. Break ties in declaration order. Script replay keeps that choice. At least one alternative is required. |
 
 The Evaluator always requires emission before dispatch and the previous inference end before starting a successor on the same source. A condition specifies **eligibility**. Actual dispatch and resumption can occur later. A dispatch may only reference earlier calls. A resumption may reference the current request's accepted calls. A source cannot wait for a future call. Ties respect source order.
 
