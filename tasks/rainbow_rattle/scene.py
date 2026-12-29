@@ -8,15 +8,23 @@ import trimesh as tr
 from scipy.spatial import Delaunay
 from scipy.spatial.transform import Rotation as R
 
-from gib.sdk import Camera, Scene
+from gib.sdk import Scene
 
 Y = 165
 BENCH = -40
 ANGLES = np.deg2rad(15 + 30 * np.arange(12))
 PITCH = 65
+MOUTH = 8.8
+THROAT = 5.95
+BORE = 5.8
 BALL = 29.6
 AXLE = 124
 STAGE = 145
+ROWS = (9, 10, 11, 0, 1, 2), (8, 7, 6, 5, 4, 3)
+TRAY_Y = -141.5
+SEATS = 35 * (2.5 - np.arange(6))
+ROD_X = 174
+ROD_Z = 5.5
 COLOURS = (
     "dc5038",
     "ef8335",
@@ -66,20 +74,19 @@ def band(angle, lower, upper, height, z):
 
 
 def stand(s):
-    rest = tr.creation.cylinder(radius=0.042, height=0.009, sections=48).apply_translation([0, 0, 0.0045])
-    art.body(s, "rest", rest, xyz=mm([229, 58, 0]), fixed=True, mass=0.08, color=(0.51, 0.33, 0.21))
     pedestal = [band(a, 13.35, 31, STAGE - 86, 0) for a in np.arange(16) * np.pi / 8]
     pedestal.extend(box((x, y, STAGE - 86), (7, 7, 2)) for x in (-16, 16) for y in (-16, 16))
-    art.body(
-        s,
-        "jig",
-        tr.util.concatenate(pedestal),
-        xyz=mm([0, BENCH, 0]),
-        mass=0.3,
-        fixed=True,
-        hulls=pedestal,
-        color=(0.41, 0.17, 0.09),
-    )
+    for name, location in [("jig", (0, BENCH, 0)), ("rest", (207, 85, 0))]:
+        art.body(
+            s,
+            name,
+            tr.util.concatenate(pedestal),
+            xyz=mm(location),
+            mass=0.3,
+            fixed=True,
+            hulls=pedestal,
+            color=(0.41, 0.17, 0.09),
+        )
     c = [box((0, 0, 12), (268, 92, 24))]
     for x in (-103, 103):
         c.append(box((x, 0, 68), (22, 62, 88)))
@@ -100,38 +107,40 @@ def stand(s):
 
 
 def walls():
-    """Octagonal bores. The two adjacent sockets share three wall segments."""
-    core, rim, a, b, c = [], [], [], [], []
+    """Twelve flats per bore. Adjacent sockets share five wall segments."""
+    core, rim = [], []
+    walls = [[] for _ in range(5)]
     half = np.pi / 12
     arc = np.linspace(-half, half, 5)
     cx, cy = PITCH * np.cos(half), PITCH * np.sin(half)
-    for r, z in [(9.5, -12.5), (6.1, -8), (6.1, 4.5)]:
+    for r, z in [(MOUTH, -12.5), (THROAT, -8), (BORE, 4.5)]:
         # Inner and outer flats of all sockets, tangent to the pitch ring.
         core.extend([[x, y, z] for x, y in circle(12, (PITCH - r) / np.cos(half))])
         rim.extend([[80.5 * np.cos(ang), 80.5 * np.sin(ang), z] for ang in arc])
         rim.extend([[PITCH + r, s * (PITCH + r) * np.tan(half), z] for s in (-1, 1)])
         # Reflect the lower half of the +15° socket to form the adjacent one.
-        base = np.arange(4) * np.pi / 4 + half - 7 * np.pi / 8
-        x = cx + r * np.cos(base) / np.cos(np.pi / 8)
-        y = cy + r * np.sin(base) / np.cos(np.pi / 8)
-        for i, segment in enumerate((a, b, c)):
+        base = np.arange(-5, 1) * np.pi / 6
+        x = cx + r * np.cos(base) / np.cos(half)
+        y = cy + r * np.sin(base) / np.cos(half)
+        for i, segment in enumerate(walls):
             segment.extend([[x[j], s * y[j], z] for j in (i, i + 1) for s in (-1, 1)])
-        c.append([(PITCH + r) / np.cos(half), 0, z])
+        walls[-1].append([(PITCH + r) / np.cos(half), 0, z])
     yield hull(core)
     for sector in np.arange(12) * np.pi / 6:
         yaw = R.from_rotvec([0, 0, sector])
         yield hull(R.from_rotvec([0, 0, sector + half]).apply(rim))
-        for segment in (a, b, c):
+        for segment in walls:
             yield hull(yaw.apply(segment))
 
 
 def plate_mesh():
     centres = PITCH * np.column_stack((np.cos(ANGLES), np.sin(ANGLES)))
     outer = circle(144, 79.0)
-    rings = [outer] + [centre + circle(36, 9.5) for centre in centres]
+    corner = 1 / np.cos(np.pi / 12)
+    rings = [outer] + [centre + circle(12, MOUTH * corner) for centre in centres]
     xy = np.vstack(rings)
     tris = Delaunay(xy).simplices
-    keep = (np.linalg.norm(xy[tris].mean(axis=1)[:, None] - centres, axis=2) > 9.5).all(axis=1)
+    keep = (np.linalg.norm(xy[tris].mean(axis=1)[:, None] - centres, axis=2) > MOUTH).all(axis=1)
     vertices = [[x, y, -12.5] for x, y in xy]
     faces = tris[keep, ::-1].tolist()
 
@@ -151,7 +160,7 @@ def plate_mesh():
             profile = [(80, -12.1), (80.5, -11), (80.5, 11), (80, 12.1), (79, 12.5)]
         else:
             ids = ids[::-1]
-            profile = [(6.1, -8), (6.1, 4.5)]
+            profile = [(THROAT * corner, -8), (BORE * corner, 4.5)]
         for radius, z in profile:
             next_ids = np.arange(len(ring)) + len(vertices)
             center = centres[k - 1] if k else np.zeros(2)
@@ -183,27 +192,18 @@ def wheel():
 
 
 def setup(label: str) -> Scene:
-    if label == "initial":
-        s = Scene(camera=None)
-    else:
-        eye, target, f = {
-            "open": ((0, -0.330, 0.72), (0.050, -0.040, 0.139), 1620),
-            "closed": ((-0.164, -0.58, 0.356), (0, -0.040, 0.140), 1250),
-            "rattle": ((0.218, -0.175, 0.164), (0, 0.165, 0.091), 950),
-            "reverse": ((-0.135, 0.705, 0.204), (0, 0.165, 0.095), 1450),
-        }[label]
-        s = Scene(camera=Camera(eye, target, fx=f, fy=f))
+    s = Scene(camera=None)
     stand(s)
-    closed = label in ("closed", "rattle", "reverse")
-    level = label in ("rattle", "reverse")
+    mounted = label == "rattle"
     for d, key in [(-1, "disc_left"), (1, "disc_right")]:
         p = (0, BENCH, STAGE + 72.5 * d)
         angle = 90 * (d - 1)
-        if level:
+        if mounted:
             p = (72.5 * d, Y, AXLE)
             angle = d * 90
-        elif d == 1 and not closed:
-            p = (229, 58, 21.5)
+        elif d == 1:
+            p = (207, 85, STAGE - 72.5)
+            angle = -180 if label == "initial" else 0
         mesh, parts = wheel()
         art.body(
             s,
@@ -219,25 +219,40 @@ def setup(label: str) -> Scene:
         s.visual(key, tr.util.concatenate(parts[-4:]), color=(0.41, 0.21, 0.12), roughness=0.47)
     for i, a in enumerate(ANGLES):
         ca, sa = PITCH * np.cos(a), PITCH * np.sin(a)
-        if level:
+        if mounted:
             p = (0, Y - sa, AXLE + ca)
         elif label == "initial":
-            p = (np.sign(-ca) * (126 + (i % 3 if ca > 0 else 2 - i % 3) * 53), -191 if i >= 6 else -101, 77)
+            side = 0 if i in ROWS[0] else 1
+            p = ((2 * side - 1) * ROD_X, TRAY_Y + SEATS[ROWS[side].index(i)], ROD_Z)
         else:
             p = (-ca, BENCH - sa, STAGE)
-        rod = lathe([(0, -77), (4, -77), (5.5, -75.5), (5.5, 75.5), (4, 77), (0, 77)], 24)
+        rod = lathe(
+            [
+                (0, -77),
+                (2.4, -77),
+                (3.75, -76.65),
+                (4.5, -76.05),
+                (5.5, -75.15),
+                (5.5, 75.15),
+                (4.5, 76.05),
+                (3.75, 76.65),
+                (2.4, 77),
+                (0, 77),
+            ],
+            24,
+        )
         art.body(
             s,
             f"rod{i}",
             rod,
             xyz=mm(p),
-            xyzw=R.from_euler("y", 90 * level, degrees=True).as_quat(),
+            xyzw=R.from_euler("y", 90 * (mounted or label == "initial"), degrees=True).as_quat(),
             mass=0.013,
             friction=0.52,
             color=(np.frombuffer(bytes.fromhex(COLOURS[i]), dtype=np.uint8) / 255) ** 2.2,
         )
     for i, d in enumerate((-1, 1), 1):
-        if level:
+        if mounted:
             p = (d * 30, Y, AXLE - 31.9)
         elif label == "initial":
             p = (-214, 50 + d * 40, BALL)

@@ -24,7 +24,7 @@ def socket(center, axis):
     depth = tip[2] + 12.5
     if not 13 <= depth <= 18:
         return None
-    # The first 4.5 mm flare out toward the face. Check the straight bore.
+    # Check the fit beyond the first 4.5 mm of entrance flare.
     throat = tip - direction * (depth - 4.5) / direction[2]
     error = np.linalg.norm(BORES - tip[:2], axis=1)
     hole = int(error.argmin())
@@ -33,8 +33,8 @@ def socket(center, axis):
 
 
 def bearing_in_bore(points, base, axes, hole):
-    # The straight octagonal section starts 4.5 mm below the face.
-    radius = 6.1 / np.cos(np.pi / 8)
+    # Use the corner radius of the narrow end throughout the tapered section.
+    radius = 5.8 / np.cos(np.pi / 12)
     for xyz in points:
         local = axes.T @ (xyz - base)
         if 4.5 <= local[2] + 12.5 <= 18 and np.linalg.norm(local[:2] - BORES[hole]) <= radius:

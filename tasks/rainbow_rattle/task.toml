@@ -1,12 +1,9 @@
 [task]
 id = "rainbow_rattle"
 name = "Fit the colored rods and close a wooden rolling rattle"
-version = "2.1.1"
+version = "2.2.9"
 station = "dual_yam"
 time_limit_s = 900
 
 [images]
-goals = ["open", "closed", "rattle", "reverse"]
-
-[submission]
-evaluation = "261228-163612-rainbow_rattle-eval-codex-ce17f953b28d"
+goals = ["rattle", "open_intermediate"]

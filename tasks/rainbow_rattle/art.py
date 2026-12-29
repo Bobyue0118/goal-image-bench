@@ -74,8 +74,11 @@ def disc(mesh, sign):
 
 def stave(mesh, color, index):
     x, y, z = mesh.vertices.T * 1000
-    # A 151 mm side triangle must not inherit a sloping normal from its end bevel.
+    # Keep the shaft radial and blend the small roundover into the flat end.
     shaft = np.column_stack((x, y, np.zeros_like(z)))
+    for level, slope in ((76.65, 0.53), (76.05, 0.85)):
+        edge = np.isclose(np.abs(z), level)
+        shaft[edge, 2] = np.hypot(x[edge], y[edge]) * np.sign(z[edge]) / slope
     caps = np.isclose(np.abs(z), np.abs(z).max())
     shaft[caps] = 0
     shaft[caps, 2] = np.sign(z[caps])
@@ -180,7 +183,7 @@ def body(scene, name, mesh, *, color, **options):
     mesh = mesh.copy()
     if name == "stand":
         mesh = walnut(bevel(plinth, 12, 1.8).apply_translation((0, 0, 0.012)))
-    elif name == "jig":
+    elif name in ("jig", "rest"):
         h = 1000 * options["hulls"][0].bounds[1, 2]
         mesh = walnut(
             turned(
@@ -198,9 +201,6 @@ def body(scene, name, mesh, *, color, **options):
                 ]
             )
         )
-    elif name == "rest":
-        options.setdefault("hulls", [mesh])
-        mesh = walnut(turned([(0, 0), (41, 0), (42, 1), (42, 7.8), (41.6, 8.6), (41, 9), (0, 9)]))
     elif name.startswith("disc_"):
         mesh = disc(mesh, 1 if name == "disc_left" else -1)
     elif name.startswith("rod"):
@@ -212,7 +212,7 @@ def body(scene, name, mesh, *, color, **options):
     scene.mesh(name, mesh, color=(1, 1, 1), roughness=0.38, **options)
     if name == "stand":
         stand(scene, name)
-    elif name == "jig":
+    elif name in ("jig", "rest"):
         pads = options["hulls"][16:]
         if pads:
             scene.visual(name, tr.util.concatenate(pads), color=(0.23, 0.13, 0.08), roughness=0.76)
