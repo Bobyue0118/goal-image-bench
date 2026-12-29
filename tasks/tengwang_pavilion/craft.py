@@ -1,4 +1,4 @@
-"""Small-scale painted timberwork. All dimensions here are in millimetres."""
+"""Small-scale painted timberwork. One drawing unit is 1.25 mm."""
 
 from collections import defaultdict
 from functools import cache
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh as tm
-from joinery import KEYS, SOCKETS, timbers
+from joinery import KEYS, SCALE, SOCKETS, timbers
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
@@ -134,7 +134,9 @@ class Craft:
             verts, faces, uvs = zip(*group)
             offset = np.cumsum([0] + [len(v) for v in verts[:-1]])
             v = np.vstack(verts)
-            mesh = tm.Trimesh(v * 0.001, np.vstack([f + i for i, f in zip(offset, faces)]), process=False)
+            mesh = tm.Trimesh(
+                v * (0.001 * SCALE), np.vstack([f + i for i, f in zip(offset, faces)]), process=False
+            )
             color, rough, metal = FINISH.get(material, ("ffffff", 0.45, 0.1))
             if uvs[0] is not None:
                 im = Image.open(Path(__file__).parent / "assets" / f"{material}.png").convert("RGB")

@@ -1,7 +1,7 @@
 """Score each stable, released section of the pictured building."""
 
 import numpy as np
-from joinery import KEYS
+from joinery import KEYS, SCALE
 from scipy.spatial.transform import Rotation
 
 POINTS = dict(river=8, portico=8, west=12, east=12, gallery=16, balcony=16, attic=14, crown=14)
@@ -27,10 +27,10 @@ def within(name, pose, goal):
 
 
 def captured(poses, wing, gate):
-    """Return the physical tongue and slot engaged across a 12 mm span."""
+    """Return the physical tongue and slot engaged across a 15 mm span."""
     outward = 1 if wing == "east" else -1
     w, g = poses[wing], poses[gate]
-    origin = 1000 * np.subtract(w[:3], g[:3])
+    origin = (1000 / SCALE) * np.subtract(w[:3], g[:3])
     to_gate = Rotation.from_quat(g[3:]).inv()
     to_world = Rotation.from_quat(w[3:])
     # Both gates have two identical sockets. Locate the facing ends in each
@@ -42,7 +42,7 @@ def captured(poses, wing, gate):
         tip, shoulder = to_gate.apply(
             origin + to_world.apply([[-11.5 * outward, y, 17], [1.5 * outward, y, 27]])
         )
-        # At least 5 mm under the cheek, with the post outside its edge.
+        # At least 6.25 mm under the cheek, with the post outside its edge.
         if not (
             43.5 <= side * tip[0] <= 51
             and 14 <= tip[2] <= 22
@@ -57,11 +57,11 @@ def engaged(poses, lower, upper, seat):
     """Measure the T foot under both cheeks in the receiver's local frame."""
     side, length, width, gap = KEYS[upper]
     a, b = poses[lower], poses[upper]
-    origin = 1000 * np.subtract(b[:3], a[:3])
+    origin = (1000 / SCALE) * np.subtract(b[:3], a[:3])
     below = Rotation.from_quat(a[3:]).inv()
     above = Rotation.from_quat(b[3:])
-    # The two flanges must each extend under the lip by at least 1 mm over
-    # an 8 mm span. The foot is 4 mm thick and the pocket is 12 mm deep.
+    # The two flanges must each extend under the lip by at least 1.25 mm over
+    # a 10 mm span. The foot is 5 mm thick and the pocket is 15 mm deep.
     for x in (-4, 4):
         ends = below.apply(origin + above.apply([[x, -width / 2, -6], [x, width / 2, -6]]))
         if min(ends[:, 1]) > -gap / 2 - 1 or max(ends[:, 1]) < gap / 2 + 1:
@@ -107,7 +107,7 @@ def score(record, goals):
             if not bearing(f["poses"], tie, "gallery", touching["gallery"].get(tie), target):
                 bearings.remove(tie)
         for lower, upper in zip(ROOFS, ROOFS[1:]):
-            seat = 1000 * (target[upper][2] - target[lower][2])
+            seat = (1000 / SCALE) * (target[upper][2] - target[lower][2])
             if not bearing(f["poses"], lower, upper, touching[upper].get(lower), target):
                 settled[upper] = False
             if upper in KEYS and not engaged(f["poses"], lower, upper, seat):

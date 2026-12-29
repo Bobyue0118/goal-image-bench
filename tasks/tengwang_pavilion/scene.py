@@ -1,25 +1,27 @@
-"""Tengwang Pavilion. Joinery dimensions in millimetres."""
+"""Tengwang Pavilion. One drawing unit is 1.25 mm."""
 
 from functools import cache
 
 import numpy as np
 import trimesh as tm
 from craft import Craft
-from joinery import KEYS, SOCKETS, timbers
+from joinery import KEYS, SCALE, SOCKETS, timbers
 from scipy.spatial.transform import Rotation
 
 from gib.sdk import Camera, Scene
 
-# Part, starting x, y, yaw, destination x, y, z and mass in grams.
+# Start poses use table millimetres. Destinations are drawing coordinates
+# relative to the stone centre. Nominal grams follow the same density.
+CENTRE_Y = 20
 PARTS = [
-    ("river", 197, 125, -11, 0, -86, 21, 28),
-    ("portico", -190, 122, 12, 0, -174, 21, 28),
-    ("west", -342, 78, -13, -58, -130, 21, 22),
-    ("east", 340, 74, 15, 58, -130, 21, 22),
-    ("gallery", -258, -95, -9, 0, -130, 57, 69),
-    ("balcony", 243, -108, 14, 0, -130, 94, 52),
-    ("attic", -73, 28, -16, 0, -130, 129, 39),
-    ("crown", 89, 22, 22, 0, -130, 155, 21),
+    ("river", 103, -152, 0, 0, 44, 21, 28),
+    ("portico", -103, -152, 0, 0, -44, 21, 28),
+    ("west", -240, 154, 0, -58, 0, 21, 22),
+    ("east", 240, 154, 0, 58, 0, 21, 22),
+    ("gallery", -276, -31, 0, 0, 0, 57, 69),
+    ("balcony", 258, -31, 0, 0, 0, 94, 52),
+    ("attic", -100, 190, 0, 0, 0, 129, 39),
+    ("crown", 88, 179, 0, 0, 0, 155, 21),
 ]
 # Main overhang, upper facade, floor and parapet heights, lower plug, top socket.
 STOREYS = {
@@ -34,7 +36,7 @@ def block(x, y, z0, z1, w, d, bevel=0):
     if bevel:
         lower = b.vertices[:, 2] < 0
         b.vertices[lower, :2] *= np.array([1 - 2 * bevel / w, 1 - 2 * bevel / d])
-    return b.apply_translation((x, y, (z0 + z1) / 2)).apply_scale(0.001)
+    return b.apply_translation((x, y, (z0 + z1) / 2)).apply_scale(0.001 * SCALE)
 
 
 def shape(name):
@@ -57,7 +59,7 @@ def shape(name):
         yield block(0, 0, 25, 32, 112, 24)
     elif name in ("west", "east"):
         outward = 1 if name == "east" else -1
-        # The two transverse beams alone carry the roof, 4 mm above the gates.
+        # The two transverse beams alone carry the roof, 5 mm above the gates.
         yield block(0, 0, 0, 32, 18, 54)
         yield block(0, 0, 32, 36, 16, 52)
         for s in (-1, 1):
@@ -119,51 +121,27 @@ def model(name):
 
 
 def setup(label):
-    goal_cameras = {
-        "pavilion": Camera((0.50, -1.69, 0.338), (0, -0.13, 0.085), fx=5070, fy=5070),
-        "mortises": Camera((-0.225, -0.445, 0.145), (-0.023, -0.151, 0.039), fx=2030, fy=2030),
-        "joinery": Camera((-0.25, -0.54, 0.50), (0, -0.13, 0.029), fx=1860, fy=1860),
-        "keyways": Camera((0, -0.123, 0.285), (0, 0.032, 0.033), fx=895, fy=895),
-        "underside": Camera((0.032, -0.245, 0.126), (0, 0.036, 0.036), fx=1270, fy=1270),
-        "terraces": Camera((0.135, 0.47, 0.316), (0, -0.135, 0.062), fx=1770, fy=1770),
-    }
-    scene = Scene(camera=None) if label == "initial" else Scene(camera=goal_cameras[label])
-    installed = {
-        "initial": 0,
-        "mortises": 4,
-        "joinery": 4,
-        "keyways": 0,
-        "underside": 0,
-        "terraces": 7,
-        "pavilion": 8,
+    camera = {
+        "initial": None,
+        "joinery": Camera((-0.3125, -0.4925, 0.625), (0, 0.020, 0.03625), fx=1860, fy=1860),
+        "pavilion": Camera((0.625, -1.93, 0.4225), (0, 0.020, 0.10625), fx=5070, fy=5070),
+        "observe": None,
     }[label]
-    for i, (name, x, y, r, X, Y, Z, g) in enumerate([("stone", 0, -130, 0, 0, -130, 0, 380)] + PARTS):
+    scene = Scene(camera=camera)
+    installed = {"initial": 0, "joinery": 4, "pavilion": 8, "observe": 8}[label]
+    for i, (name, x, y, r, X, Y, Z, g) in enumerate([("stone", 0, CENTRE_Y, 0, 0, 0, 0, 380)] + PARTS):
         mesh, parts, layers = model(name)
-        roll = 0
         if i <= installed:
-            x, y, z, r = X, Y, Z, 0
-            if label == "mortises" and name == "west":
-                x -= 15
+            x, y, z, r = X * SCALE, CENTRE_Y + Y * SCALE, Z * SCALE, 0
         else:
             z = -min(h.bounds[0, 2] for h in parts) * 1000 + 0.05
-        if label in ("keyways", "underside") and name in STOREYS:
-            # Display the two receivers and the two loose keys on the tabletop.
-            if label == "keyways":
-                x, y, r = {"gallery": (-92, 32, 0), "balcony": (88, 32, 0), "attic": (-262, -98, 0)}[name]
-            elif name != "gallery":
-                x, y, r = (-64 if name == "attic" else 59), 35, 90
-                roll, z = 180, STOREYS[name][5]
-        if label in ("keyways", "underside") and name in ("river", "portico"):
-            y, r = 144, 0
-        if label in ("keyways", "underside") and name == "crown":
-            x, y = 240, -108
         scene.mesh(
             name,
             mesh,
             hulls=parts,
             xyz=np.array([x, y, z]) * 0.001,
-            xyzw=Rotation.from_euler("xz", [roll, r], degrees=True).as_quat(),
-            mass=g * 0.001,
+            xyzw=Rotation.from_euler("z", r, degrees=True).as_quat(),
+            mass=g * SCALE**3 * 0.001,
             friction=0.75,
             fixed=name == "stone",
             color=(0.29, 0.145, 0.088),
