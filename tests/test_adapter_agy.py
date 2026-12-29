@@ -200,7 +200,10 @@ class AntigravityAdapter(unittest.TestCase):
         self.agent.provider_chunk("next", 73, response())
         self.agent.provider_end("next", 74, 200)
         self.ev.observe(
-            dict(event="result", result=dict(status="SUCCESS", conversation_id="session", num_turns=1, response="Done.")),
+            dict(
+                event="result",
+                result=dict(status="SUCCESS", conversation_id="session", num_turns=1, response="Done."),
+            ),
             75,
         )
         self.assertTrue(self.ev.ends["next"].final)
@@ -236,7 +239,7 @@ class AntigravityAdapter(unittest.TestCase):
         self.assertIn("incomplete_telemetry", self.ev.audit()["failures"])
 
     def test_login_uses_live_planner_step_and_counts_initial_retry(self):
-        self.enterContext(patch("simple_rua.agents.agy_v1.calibrate", return_value=(0, -10**9)))
+        self.enterContext(patch("simple_rua.agents.agy_v1.calibrate", return_value=(0, -(10**9))))
         with patch.object(self.agent, "version", return_value="1.6.5"):
             self.agent.prepare_adapter(True)
         self.agent.observe_native(dict(event="init", conversation_id="session", init=dict(model=MODEL)))
@@ -254,7 +257,9 @@ class AntigravityAdapter(unittest.TestCase):
             for key, name in calls:
                 pair = b"\x0a" + bytes([len(key)]) + key + b"\x12" + bytes([len(name)]) + name
                 body += b"\x3a" + bytes([len(pair)]) + pair
-            db.execute("INSERT INTO steps VALUES(?,15,3,?,?)", (idx, times, b"\xa2\x01" + bytes([len(body)]) + body))
+            db.execute(
+                "INSERT INTO steps VALUES(?,15,3,?,?)", (idx, times, b"\xa2\x01" + bytes([len(body)]) + body)
+            )
             db.commit()
 
         db.execute("INSERT INTO steps VALUES(0,17,3,NULL,NULL)")
@@ -278,9 +283,44 @@ class AntigravityAdapter(unittest.TestCase):
 
     def test_login_rejects_incomplete_step(self):
         from simple_rua.agents.agy_steps import _fields
+
         for raw in (b"\x80", b"\x0a\x03x", b"\x00"):
             with self.assertRaises(MissingEvidence):
                 list(_fields(raw))
+
+    def test_login_requires_matching_local_rejection(self):
+        from simple_rua.agents.agy_steps import _rejected
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE steps(idx, step_type, status, metadata, error_details)")
+        meta = b"\x22\x08\x0a\x01a\x12\x03run"
+        reason = b'unknown tool: "run"'
+        db.execute("INSERT INTO steps VALUES(2,132,4,?,?)", (meta, bytes([18, len(reason)]) + reason))
+        self.assertTrue(_rejected(db, 1, "a", "run"))
+        self.assertFalse(_rejected(db, 1, "b", "run"))
+        self.assertFalse(_rejected(db, 1, "a", "clock"))
+        db.execute("INSERT INTO steps VALUES(1,15,3,NULL,NULL)")
+        self.assertFalse(_rejected(db, 0, "a", "run"))
+
+    def test_login_can_view_own_png_but_not_links_or_other_files(self):
+        from simple_rua.agents.agy_permissions import decide
+
+        def allowed(path):
+            tool = dict(name="read_file", args=dict(Path=str(path)))
+            return decide(self.agent.home, dict(toolCall=tool, conversationId="session"))
+
+        clip = self.out / "work/goal_zoom.png"
+        Image.new("RGB", (16, 16), "blue").save(clip)
+        self.assertEqual(allowed(clip), "auto_approve")
+        private = self.out / "trace/private.png"
+        private.write_bytes(clip.read_bytes())
+        self.assertEqual(allowed(private), "deny")
+        link = self.out / "work/image.png"
+        link.symlink_to(private)
+        self.assertEqual(allowed(link), "deny")
+        clip.write_bytes(b"plain text")
+        self.assertEqual(allowed(clip), "deny")
 
     def test_unpinned_cli(self):
         with patch.object(self.agent, "version", return_value="unverified"):

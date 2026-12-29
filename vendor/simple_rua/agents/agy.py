@@ -29,7 +29,7 @@ class Antigravity(GeminiAdapter, Harness):
             if tool == "read_file":
                 if not self.login and step["state"] in ("ACTIVE", "DONE"):
                     ev.native(tool, step["step_index"], step["state"] == "ACTIVE", stamp)
-            else:
+            elif not self.login or step["state"] == "DONE":
                 ev.check_tool(tool, "mcp_robot_")
 
     @classmethod
@@ -126,9 +126,10 @@ class Antigravity(GeminiAdapter, Harness):
             permissions["deny"].remove("read_file(*)")
             settings.write_text(json.dumps(dict(permissions=permissions), indent=2))
             paths = [str((self.out / "work" / p).resolve(strict=True)) for p in opening.images]
-            prompt += ("\nUse read_file directly for the opening images in the order above: "
+            prompt += ("\nRobot tool names have the mcp_robot_ prefix, for example mcp_robot_run. "
+                       "Use read_file directly for the opening images in the order above: "
                        + ", ".join(paths) + ". For later robot images use read_file on the returned media PNG path. "
-                       "Only these files can be read.")
+                       "You may also read PNGs in work and ../obs.")
             if tools:
                 # The CLI selects its file-based login on SSH. Never copy credentials into a run.
                 env["SSH_TTY"] = os.environ["SSH_TTY"]

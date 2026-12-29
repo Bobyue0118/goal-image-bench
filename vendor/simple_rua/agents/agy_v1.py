@@ -105,7 +105,7 @@ class GeminiAdapter:
         skew, offset = calibrate()
         self._require(2 * abs(offset - self.clock_offset) <= skew + self.skew + 2,
                       "Antigravity wall/monotonic clock mapping changed")
-        for idx, a, b, calls in planner_steps(self.home, self.session, self.planner_step):
+        for idx, a, b, calls in planner_steps(self.home, self.session, self.planner_step, ev.tools):
             if before is not None and idx >= before:
                 break
             start, end = a + self.clock_offset, b + self.clock_offset
@@ -137,6 +137,8 @@ class GeminiAdapter:
                     self.origin = row["at_ns"]
                 return
             if row["name"] == "read_file":
+                if row["phase"] == "PreToolUse" and row["decision"] == "deny":
+                    return  # No read started. Keep the denied request on the client clock.
                 self._require(row["decision"] in ("auto_approve", "allow"), "Unapproved Antigravity image")
                 self.evaluation.native("read_file", row["step"], row["phase"] == "PreToolUse", row["at_ns"])
                 return

@@ -15,12 +15,14 @@ def decide(home, request):
     if call["name"] == "read_file":
         brain = home / ".gemini/antigravity-cli/brain"
         path = Path(call["args"].get("Path", ""))
-        opening = home.parent.parent / "obs"
-        allowed = path.parent == opening and re.fullmatch(r"(?:goal(?:_[1-9]\d*)?|start)\.png", path.name)
+        root = home.parent.parent
+        allowed = path.suffix.lower() == ".png" and (
+            path.is_relative_to(root / "work") or path.parent == root / "obs")
         if path.is_relative_to(brain):
             pattern = re.escape(request["conversationId"]) + r"/\.system_generated/steps/\d+/media_\d+\.png"
             allowed = re.fullmatch(pattern, path.relative_to(brain).as_posix())
-        if allowed and path.is_absolute() and path.is_file() and path.resolve() == path and path.stat().st_nlink == 1:
+        if (allowed and path.is_absolute() and path.is_file() and path.resolve() == path
+                and path.stat().st_nlink == 1 and path.stat().st_size <= 16 * 1024 * 1024):
             with path.open("rb") as image:
                 if image.read(8) == b"\x89PNG\r\n\x1a\n":
                     return "auto_approve"
