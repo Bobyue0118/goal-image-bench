@@ -134,7 +134,7 @@ Claude Code timestamps a tool result when it creates the native user message. A 
 
 The CLI reports a millisecond tick $t$. Intersect $[t,t+1\,\mathrm{ms})$ with the interval from the matching RPC return through completion of the stdout read. Use the earliest possible instant in that intersection. This convention can overstate the dependent delay by less than one millisecond per receipt. A missing timestamp, an empty intersection, a clock step or a dependent send before that instant invalidates the run. The next send never changes the chosen time.
 
-The next Claude request must contain the complete, ordered batch of tool results. The client can append text-only system reminders after that batch. Check the most recent non-system message and require the user role. Never match a result across an intervening user or assistant message.
+Use the authenticated MCP return and the native Claude result envelope to prove delivery. Claude can insert reminders or compact its next prompt. A copy of the tool output in that prompt cannot establish delivery. A subsequent inference must satisfy the declared resumption condition and the final submission must account for every proposal.
 
 Claude Code may reject a nonexistent tool or malformed JSON locally. Keep the time spent generating and handling the error. Require the native error result for the same proposal ID and verify that it produced no robot RPC. The next real call retains its own emission timestamp. Never treat a lost MCP connection as a local refusal.
 

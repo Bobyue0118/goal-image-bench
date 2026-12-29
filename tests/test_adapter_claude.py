@@ -104,7 +104,7 @@ class ClaudeAdapter(unittest.TestCase):
         forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), stream)
         self.assertFalse(self.ev.calls)
         self.assertEqual(self.ev.ends[stream.id].calls, ())
-        self.assertEqual(self.trace.expected_results, IDS)
+        self.assertEqual(self.trace.stop_reason, "tool_use")
         self.trace.observe(dict(type="assistant", message=dict(
             id="msg_1", content=[events[i]["content_block"] for i in (1, 4)])), 0)
         for cid, cause in zip(IDS, (dict(call_ended="target_unavailable"), dict(input_invalid=True))):
@@ -135,7 +135,7 @@ class ClaudeAdapter(unittest.TestCase):
         self.assertNotIn("secret", str(error.exception))
         self.assertFalse(self.ev.calls)
 
-    def test_stream_closes_before_results_and_checks_next_request(self):
+    def test_stream_closes_before_results_and_requires_native_receipts(self):
         stream = self.trace.begin(self.request)
         self.ev.emit(InferenceStarted(stream.id, time.monotonic_ns()))
         data = b"".join(map(sse, messages(1)))
@@ -149,25 +149,24 @@ class ClaudeAdapter(unittest.TestCase):
         self.assertEqual(self.agent.dispatch_condition(a, ()), Immediate())
         self.assertEqual(self.agent.dispatch_condition(b, (a,)), ToolResult(a.call_id))
         self.assertEqual(self.agent.resume_condition(end, (a, b)), AllOf(*(ToolResult(c) for c in IDS)))
-        with self.assertRaisesRegex(ValueError, "missing tool results"):
-            self.trace.begin(dict(self.request, messages=[{"content": []}]))
+        # Echoing both IDs in a subsequent prompt cannot replace native delivery.
+        batch = dict(role="user", content=[dict(type="tool_result", tool_use_id=cid) for cid in IDS])
+        follow = self.trace.begin(dict(self.request, messages=[batch]))
+        self.ev.emit(InferenceStarted(follow.id, time.monotonic_ns()))
+        forward(io.BytesIO(b"".join(map(sse, messages(2)))), io.BytesIO(), follow)
+        self.trace.initialized = True
+        with self.assertRaisesRegex(ValueError, "submission"):
+            self.trace.observe(dict(type="result", subtype="success", stop_reason="end_turn",
+                                    terminal_reason="completed"), time.monotonic_ns())
+        self.assertFalse(self.ev.ends[follow.id].final)
 
-    def test_system_reminders_do_not_hide_or_replace_a_result_batch(self):
-        self.trace.expected_results = IDS
-        results = [dict(type="tool_result", tool_use_id=cid) for cid in IDS]
-        batch = dict(role="user", content=results)
+    def test_prompt_format_is_not_a_clock(self):
+        self.trace.stop_reason = "tool_use"
         reminder = dict(role="system", content=[dict(type="text", text="Reminder")])
-        self.trace.begin(dict(self.request, messages=[batch, reminder, reminder]))
-        for tail in (
-            [reminder],
-            [batch, dict(role="assistant", content=[]), reminder],
-            [batch, dict(role="user", content=[]), reminder],
-            [dict(role="user", content=results[::-1]), reminder],
-            [dict(role="user", content=results[:1]), reminder],
-            [batch, dict(role="system", content=results)],
-        ):
-            with self.assertRaises(ValueError):
-                self.trace.begin(dict(self.request, messages=tail))
+        self.trace.begin(dict(self.request, messages=[reminder]))
+        self.trace.stop_reason = "end_turn"
+        with self.assertRaisesRegex(ValueError, "after end_turn"):
+            self.trace.begin(self.request)
 
     def test_unsupported_version_and_crash_cannot_submit(self):
         self.ev.observe(dict(type="system", subtype="init", claude_code_version="unknown"), 0)

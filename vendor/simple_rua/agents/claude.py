@@ -40,11 +40,6 @@ class Claude(Harness):
         if meta[self.mcp_id_key] in self.transcript.local:
             self.evaluation.fail("Locally rejected Claude tool reached MCP")
 
-    def receipts(self, timed_out):
-        if self.transcript.local - self.transcript.delivered:
-            self.evaluation.failures.add("unconfirmed_claude_rejection")
-        return super().receipts(timed_out)
-
     def instrument(self, launch):
         if hasattr(self, "evaluation"):
             self.transcript = Transcript(self)

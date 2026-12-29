@@ -45,7 +45,7 @@ class Transcript:
         self.calls = {}
         self.local = set()
         self.messages = set()
-        self.expected_results = None
+        self.stop_reason = None
         self.seen = set()
         self.delivered = set()
         self.initialized = False
@@ -80,21 +80,9 @@ class Transcript:
         allowed = {PREFIX + name for name in self.ev.tools}
         if {t["name"] for t in body.get("tools", ())} != allowed:
             raise ClaudeError("Unexpected Claude tool surface")
-        if self.expected_results is not None:
-            # Claude Code can append a system reminder after the result batch.
-            # Never search past another user or assistant turn for an old receipt.
-            messages = reversed(body["messages"])
-            for message in messages:
-                if message.get("role") != "system":
-                    break
-                if not all(isinstance(p, dict) and p.get("type") == "text" for p in message["content"]):
-                    raise ClaudeError("Unexpected Claude system content")
-            else:
-                raise ClaudeError("Unexplained Claude request or missing tool results")
-            results = tuple(p["tool_use_id"] for p in message["content"]
-                            if isinstance(p, dict) and p["type"] == "tool_result")
-            if message.get("role") != "user" or not self.expected_results or results != self.expected_results:
-                raise ClaudeError("Unexplained Claude request or missing tool results")
+        # Only native receipts establish delivery. The client may compact its prompt.
+        if self.stop_reason == "end_turn":
+            raise ClaudeError("Unexpected Claude request after end_turn")
         self.attempt += 1
         return Stream(self, f"claude-{self.attempt}")
 
@@ -148,7 +136,7 @@ class Transcript:
         elif kind == "result":
             if (not self.initialized or not self.agent.submitted(event) or event.get("permission_denials")
                     or event.get("terminal_reason") != "completed" or event.get("stop_reason") != "end_turn"
-                    or not self.last or self.last.outcome != "completed" or self.expected_results or self.last.final
+                    or self.stop_reason != "end_turn" or self.last.final
                     or self.calls.keys() != self.delivered):
                 raise ClaudeError("Incomplete Claude submission")
             self.last = replace(self.last, final=True)
@@ -160,7 +148,7 @@ class Stream:
 
     def __init__(self, transcript, rid):
         self.trace, self.id = transcript, rid
-        self.proposed = []
+        self.used_tool = False
         self.calls = []
         self.usage = {}
         self.message = self.block = self.reason = None
@@ -204,7 +192,7 @@ class Stream:
                 if not cid or cid in self.trace.calls:
                     raise ClaudeError("Missing or duplicate Claude tool ID")
                 self.trace.calls[cid] = self.id, self.message, name
-                self.proposed.append(cid)
+                self.used_tool = True
                 # The native client normalizes valid JSON and handles unknown tools
                 # and malformed JSON locally. Only MCP calls create simulator work.
                 try:
@@ -223,17 +211,16 @@ class Stream:
             self.reason = obj["delta"].get("stop_reason") or self.reason
             self.usage.update(self.trace.agent.counters(obj.get("usage") or {}))
         elif kind == "message_stop":
-            if self.block is not None or self.reason != ("tool_use" if self.proposed else "end_turn"):
+            if self.block is not None or self.reason != ("tool_use" if self.used_tool else "end_turn"):
                 raise ClaudeError("Truncated or unsupported Claude stop")
             self.stopped = True
         else:
             raise ClaudeError("Unexpected Claude stream event")
 
     def end(self, at, outcome="completed"):
-        if outcome == "completed":
-            if not self.stopped:
-                raise ClaudeError("Incomplete Claude stream")
-            self.trace.expected_results = tuple(self.proposed)
+        if outcome == "completed" and not self.stopped:
+            raise ClaudeError("Incomplete Claude stream")
+        self.trace.stop_reason = self.reason if self.stopped else None
         end = InferenceEnded(self.id, at, tuple(self.calls), outcome=outcome)
         self.trace.last = end
         self.trace.ev.emit(end)
