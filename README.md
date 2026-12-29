@@ -54,7 +54,7 @@ Both stations use **Newton** for physics and **Isaac Sim RTX** for rendering. Ke
 Use Linux x86-64, an NVIDIA RTX GPU with a compatible driver, Git, uv and Python 3.12. The renderer runs in a separate Python 3.11 environment. See [renderer setup](CONTRIBUTING.md#renderer-setup) for the NVIDIA license step or to reuse an existing installation. If you plan to submit a task, clone your fork. Preview and verification require no model account.
 
 ```bash
-git clone https://github.com/ru-arcl/goal-image-bench.git
+git clone https://github.com/GoalImageBench/goal-image-bench.git
 cd goal-image-bench
 uv sync --frozen
 uv venv --python 3.11 .venv-isaac
