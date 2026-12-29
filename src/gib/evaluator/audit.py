@@ -10,6 +10,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
+from simple_rua.recording import causal
 from simple_rua.recording.decisions import FORMAT, MissingEvidence, schedule
 from simple_rua.recording.scripts import ScriptPackage
 from simple_rua.tools import sandbox
@@ -105,11 +106,16 @@ def audit(root, budget_ns):
 
 def reconstruct(program, measured, audit, limit):
     """Reprice only executed portal scripts. Keep the original control and sensor intervals."""
-    if program["schema"] != FORMAT:
+    if program["schema"] not in (FORMAT, causal.FORMAT):
         raise ValueError("Unknown recorded decision format")
     groups = program["requests"]
     costs = {row["call"]: row["duration_ns"] for row in measured["tools"]}
-    online, starts = schedule(groups, costs, limit=limit)
+    evaluate = schedule
+    ledger = costs
+    if program["schema"] == causal.FORMAT:
+        evaluate = causal.schedule
+        ledger = measured["tools"]
+    online, starts = evaluate(groups, ledger, limit=limit)
     expected = {r["call"]: r["start_ns"] for r in measured["tools"]}
     if online != measured["online_ns"] or starts != expected or len(costs) != len(measured["tools"]):
         raise MissingEvidence("Online clock mismatch")
@@ -121,7 +127,7 @@ def reconstruct(program, measured, audit, limit):
         or sum(scripts.values()) != audit["total_ns"]
     ):
         raise MissingEvidence("Script timing coverage mismatch")
-    reference, _ = schedule(groups, costs, scripts, limit=limit)
+    reference, _ = evaluate(groups, ledger, scripts, limit=limit)
     if not 0 <= reference - online <= audit["total_ns"]:
         raise ValueError("Invalid reconstructed critical path")
     return dict(

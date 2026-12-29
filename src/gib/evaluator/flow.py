@@ -5,7 +5,9 @@ import shutil
 import time
 from contextlib import ExitStack
 
+from simple_rua.recording.causal import FORMAT as STREAM
 from simple_rua.recording.decisions import FORMAT, Decisions
+from simple_rua.recording.stream import StreamDecisions
 
 from gib.registry import select, write_json
 from gib.registry.author import invoke
@@ -51,7 +53,7 @@ def targets(p):
     return {label: table_poses(p.layouts[label]) for label in p.task.goals}
 
 
-def run_episode(run, p, entry, *, requests=None, live=None):
+def run_episode(run, p, entry, *, requests=None, live=None, schema=FORMAT):
     from simple_rua.runner import save_images, supervise
 
     from gib.agents.sandbox import prepare_sandbox
@@ -83,16 +85,27 @@ def run_episode(run, p, entry, *, requests=None, live=None):
             agent, policy = "scripted", "gib.agents.replay:replay"
             if any(c.get("tool") == "run" for g in requests for c in g["calls"]):
                 prepare_sandbox(run, env.spec.robot["camera"])
-            write_json(trace / "input.json", dict(schema=FORMAT, requests=requests))
-        source = Decisions(limit_ns=limit, evidence=evidence, frozen=requests)
+            write_json(trace / "input.json", dict(schema=schema, requests=requests))
+            if schema == STREAM:
+                write_json(trace / "adapter.json", dict(version=1, harness="replay"))
+        clock = StreamDecisions if live or schema == STREAM else Decisions
+        source = clock(limit_ns=limit, evidence=evidence, frozen=requests)
         driver = Driver(env, source)
         write_json(run / "entry.json", dict(entry, agent=agent, model=model, effort=effort))
         started = time.monotonic_ns()
         try:
             result = supervise(run, env, agent, policy, model, effort, stack, harness=harness, driver=driver)
-        finally:
+        except Exception as exc:
             if evidence:
-                evidence.audit(timed_out=driver.timed_out)
+                try:
+                    evidence.audit(timed_out=driver.timed_out)
+                except Exception as audit_error:
+                    exc.add_note(f"Secondary evidence audit failure: {audit_error}")
+            raise
+        if evidence:
+            report = evidence.audit(timed_out=driver.timed_out)
+            if report["violations"] or report["failures"] or not report["receipts"]:
+                raise ValueError(f"Incomplete or invalid model telemetry. Inspect {trace}/permissions.json")
         if result["status"] not in ("finished", "environment_terminated"):
             raise RuntimeError(f"{result['status']}: inspect {trace}/stderr.log")
         source.save(trace, driver.now)
@@ -220,10 +233,12 @@ def dispatch(args, task, out, sim_id):
         print(score)
     elif args.cmd == "replay":
         payload = read(run / "trace/decisions.json")
-        if payload["schema"] != FORMAT or not payload["requests"]:
+        if payload["schema"] not in (FORMAT, STREAM) or not payload["requests"]:
             raise ValueError("Missing or invalid decision evidence")
         with prepare(task, out, verify=True) as p:
-            run_episode(out, p, dict(entry, role="replay"), requests=payload["requests"])
+            run_episode(
+                out, p, dict(entry, role="replay"), requests=payload["requests"], schema=payload["schema"]
+            )
         from gib.evaluator.ledger import compare_replay
 
         print(compare_replay(run, out))

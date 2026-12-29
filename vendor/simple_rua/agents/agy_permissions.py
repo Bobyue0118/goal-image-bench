@@ -1,4 +1,5 @@
-"""Antigravity PreToolUse policy for the account-backed CLI."""
+"""Antigravity tool policy and native step receipts. Never copy tool output."""
+import time
 import json
 from pathlib import Path
 import re
@@ -27,14 +28,22 @@ def decide(home, request):
 
 
 if __name__ == "__main__":
+    at_ns = time.monotonic_ns()
     home = Path.home()
     request = json.load(sys.stdin)
-    decision = decide(home, request)
     call = request["toolCall"]
+    v1 = sys.argv[1:2] == ["v1"]
+    decision = "deny" if v1 and not call["name"].startswith("mcp_robot_") else decide(home, request)
     event = dict(name=call["name"], decision=decision, model=request.get("modelName"),
                  step=request["stepIdx"], session=request["conversationId"])
-    if call["name"] == "read_file":
+    path = home.parent / "permissions.jsonl"
+    if v1:
+        path = Path(sys.argv[2])
+        error = request.get("error", "")
+        event.update(phase=request["hookEventName"], at_ns=at_ns, call_id=call["id"],
+                     transport_error=str(error).endswith(": timed out"))
+    elif call["name"] == "read_file":
         event["path"] = call["args"].get("Path")
-    with (home.parent / "permissions.jsonl").open("a") as f:
+    with path.open("a") as f:
         print(json.dumps(event), file=f)
     print(json.dumps(dict(decision=decision)))

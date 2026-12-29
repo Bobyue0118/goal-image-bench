@@ -1,0 +1,284 @@
+"""Claude Code 2.1.358, local Messages stream and stdio MCP only."""
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from PIL import Image
+from simple_rua.agents.adapter import AllOf, Immediate, InferenceStarted, ToolResult
+from simple_rua.agents.base import Opening
+from simple_rua.agents.claude import Claude
+from simple_rua.agents.claude_relay import Transcript, forward
+from simple_rua.agents.evaluation import Evaluation
+from simple_rua.recording.decisions import MissingEvidence
+from simple_rua.recording.stream import StreamDecisions
+from simple_rua.runner import collect
+from simple_rua.tools.bridge import Bridge
+
+from gib.agents import OPUS
+
+TOOL = "get_robot_spec"
+IDS = ("toolu_a", "toolu_b")
+
+
+def messages(i):
+    usage = dict(input_tokens=100, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0)
+    yield dict(
+        type="message_start",
+        message=dict(
+            id=f"msg_{i}",
+            model=OPUS,
+            content=[],
+            usage=usage,
+            type="message",
+            role="assistant",
+            stop_reason=None,
+        ),
+    )
+    for index, cid in enumerate(IDS if i == 1 else (None,)):
+        block = dict(type="text", text="")
+        delta = dict(type="text_delta", text="Done")
+        if cid:
+            block = dict(type="tool_use", id=cid, name="mcp__robot__" + TOOL, input={})
+            # Claude Max may send an empty fragment for tools without arguments.
+            delta = dict(type="input_json_delta", partial_json="{}" if index else "")
+        yield dict(type="content_block_start", index=index, content_block=block)
+        yield dict(type="content_block_delta", index=index, delta=delta)
+        yield dict(type="content_block_stop", index=index)
+    yield dict(
+        type="message_delta",
+        delta=dict(stop_reason="tool_use" if i == 1 else "end_turn"),
+        usage=dict(output_tokens=10),
+    )
+    yield dict(type="message_stop")
+
+
+def sse(data):
+    return b"event: " + data["type"].encode() + b"\r\ndata: " + json.dumps(data).encode() + b"\r\n\r\n"
+
+
+class ClaudeAdapter(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for d in ("trace", "work", "obs", "tmp"):
+            (self.root / d).mkdir()
+        self.stack = self.enterContext(ExitStack())
+        self.agent = Claude(self.root, OPUS, "high", stack=self.stack)
+        self.ev = Evaluation(self.agent, adapter_v1=True)
+        self.ev.tools = (TOOL,)
+        self.trace = self.agent.transcript = Transcript(self.agent)
+        self.request = dict(
+            model=OPUS,
+            stream=True,
+            output_config=dict(effort="high"),
+            tools=[dict(name="mcp__robot__" + TOOL)],
+        )
+
+    def test_missing_or_partial_tool_input_never_releases_a_call(self):
+        events = list(messages(1))
+        for i in (2, 3):
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                forward(
+                    io.BytesIO(b"".join(map(sse, events[:i]))),
+                    io.BytesIO(),
+                    Transcript(self.agent).begin(self.request),
+                )
+        self.assertFalse(self.ev.calls)
+        events[2]["delta"]["partial_json"] = '{"bad":'
+        with self.assertRaisesRegex(ValueError, r"tool input \(JSONDecodeError, length=7, offset=7\)"):
+            forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), self.trace.begin(self.request))
+        self.assertFalse(self.ev.calls)
+
+    def test_malformed_sse_redacts_payload(self):
+        stream = self.trace.begin(self.request)
+        with self.assertRaisesRegex(ValueError, r"SSE data \(JSONDecodeError, length=6, offset=0\)") as error:
+            forward(io.BytesIO(b"data: secret\n\n"), io.BytesIO(), stream)
+        self.assertNotIn("secret", str(error.exception))
+        self.assertFalse(self.ev.calls)
+
+    def test_stream_closes_before_results_and_checks_next_request(self):
+        stream = self.trace.begin(self.request)
+        self.ev.emit(InferenceStarted(stream.id, time.monotonic_ns()))
+        data = b"".join(map(sse, messages(1)))
+        sink = io.BytesIO()
+        forward(io.BytesIO(data), sink, stream)
+        self.assertEqual(sink.getvalue(), data)
+        end = self.ev.ends[stream.id]
+        self.assertEqual(end.calls, IDS)
+        self.assertFalse(end.final)
+        a, b = self.ev.calls[stream.id].values()
+        self.assertEqual(self.agent.dispatch_condition(a, ()), Immediate())
+        self.assertEqual(self.agent.dispatch_condition(b, (a,)), ToolResult(a.call_id))
+        self.assertEqual(self.agent.resume_condition(end, (a, b)), AllOf(*(ToolResult(c) for c in IDS)))
+        with self.assertRaisesRegex(ValueError, "missing tool results"):
+            self.trace.begin(dict(self.request, messages=[{"content": []}]))
+
+    def test_unsupported_version_and_crash_cannot_submit(self):
+        self.ev.observe(dict(type="system", subtype="init", claude_code_version="unknown"), 0)
+        with self.assertRaises(MissingEvidence):
+            self.ev.refresh()
+        with self.assertRaisesRegex(ValueError, "submission"):
+            self.trace.observe(dict(type="result", subtype="success", is_error=False), 1)
+
+    def test_missing_client_receipt(self):
+        self.trace.seen.add(IDS[0])
+        with self.assertRaisesRegex(ValueError, "transport"):
+            self.trace.observe(
+                dict(
+                    type="user",
+                    message=dict(content=[dict(type="tool_result", tool_use_id=IDS[0], is_error=True)]),
+                    tool_result_meta=[dict(id=IDS[0], mcp_error_source="downstream_unreachable")],
+                ),
+                1,
+            )
+        self.assertFalse(self.ev.deliveries)
+
+    def test_unregistered_tool_and_effort_change(self):
+        with self.assertRaisesRegex(ValueError, "tool surface"):
+            self.trace.begin(dict(self.request, tools=[dict(name="Read")]))
+        with self.assertRaisesRegex(ValueError, "effort"):
+            self.trace.begin(dict(self.request, output_config=dict(effort="low")))
+
+    def test_parallel_configuration_is_not_the_serial_policy(self):
+        (self.root / "trace/robot_tools.json").write_text(
+            json.dumps([dict(name=TOOL, annotations=dict(readOnlyHint=True))])
+        )
+        with self.assertRaisesRegex(ValueError, "serial policy"):
+            self.agent.instrument(SimpleNamespace())
+
+    def test_unconfirmed_final_and_bad_stop(self):
+        stream = self.trace.begin(self.request)
+        self.ev.emit(InferenceStarted(stream.id, time.monotonic_ns()))
+        events = list(messages(2))
+        events[-2]["delta"]["stop_reason"] = "max_tokens"
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), stream)
+        self.assertFalse(self.ev.ends)
+
+    def test_unrelated_provider_never_receives_credentials(self):
+        from http.client import HTTPConnection
+        from urllib.parse import urlsplit
+
+        from simple_rua.agents.claude_relay import messages as relay
+
+        launch = SimpleNamespace(argv=["claude", "--session-id", "private"])
+        with relay(self.agent, launch) as url:
+            target = urlsplit(url)
+            with patch("http.client.HTTPSConnection.request") as send:
+                for path in ("/v1/messages", target.path + "/v1/messages"):
+                    conn = HTTPConnection(target.hostname, target.port, timeout=3)
+                    self.addCleanup(conn.close)
+                    conn.request("POST", path, b"{}")
+                    self.assertEqual(conn.getresponse().status, 403)
+                send.assert_not_called()
+
+    @unittest.skipUnless(os.getenv("SIMPLE_RUA_CLI_FIXTURES"), "opt in to installed Claude CLI and loopback")
+    def test_native_serial_mcp_and_body_end(self):
+        source = StreamDecisions(limit_ns=60_000_000_000, evidence=self.ev)
+        first = threading.Event()
+        seen = []
+        ends = []
+
+        class Local(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                i = len(seen) - 1
+                if i == 0:
+                    self.send_response(429)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("request-id", "req_failed")
+                    self.send_header("Retry-After", "1")
+                    self.end_headers()
+                    self.wfile.write(
+                        b'{"type":"error","error":{"type":"rate_limit_error","message":"retry"}}'
+                    )
+                    return
+                if i > 2:
+                    self.send_error(400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("request-id", f"req_{i}")
+                self.end_headers()
+                for obj in messages(i):
+                    self.wfile.write(sse(obj))
+                    if i == 1 and obj["type"] == "content_block_stop" and not obj["index"]:
+                        # The first command must get through before the response finishes.
+                        if not first.wait(5):
+                            return
+                time.sleep(0.15)
+                ends.append(time.monotonic_ns())
+
+        def log(event, **row):
+            if event == "tool.begin":
+                packet = SimpleNamespace(sender=row, tool=row["tool"], args=row["arguments"])
+                source.arrive(row)
+                boundary = source.plan(packet)
+                key = source.begin(boundary, packet)
+                if not first.is_set():
+                    first.set()
+                    time.sleep(0.4)
+                source.complete(key, boundary.at)
+
+        server = self.stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Local))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.stack.callback(server.shutdown)
+        Image.new("RGB", (32, 32)).save(self.root / "obs/start.png")
+        opening = Opening("Two calls", {}, (TOOL,), dict(image_path="../obs/start.png"))
+        with patch.dict(os.environ, dict(HOME=str(self.root), PATH=os.environ["PATH"]), clear=True):
+            self.agent.test_url = f"http://127.0.0.1:{server.server_port}"
+            launch = self.agent.instrument(self.ev.prepare(opening))
+        launch.env.update(
+            NO_PROXY="127.0.0.1,localhost", HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1"
+        )
+        self.assertEqual(launch.env["ANTHROPIC_API_KEY"], "local-fixture")
+        self.assertTrue(launch.env["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:"))
+        trace = self.root / "trace"
+        spec = SimpleNamespace(fps=30, metadata={"host_timing": 2}, tools=(), goals=(), get_robot_spec=dict)
+        with (
+            Bridge(self.root, SimpleNamespace(spec=spec), log, shell=True).serve(),
+            launch.stdin.open("rb") as stdin,
+            subprocess.Popen(
+                launch.argv, env=launch.env, cwd=self.root / "work", stdin=stdin, stdout=subprocess.PIPE
+            ) as proc,
+        ):
+            timer = threading.Timer(20, proc.kill)
+            timer.start()
+            try:
+                self.assertEqual(collect(proc, trace, "claude", log, self.agent, True), 0)
+            finally:
+                timer.cancel()
+        self.ev.refresh(final=True)
+        self.assertEqual(len(seen), 3)
+        retry, a, b = self.ev.requests(final=True)
+        self.assertEqual(retry.status, "failed")
+        self.assertLess(retry.end_ns, a.start_ns)
+        self.assertTrue(self.ev.ends[b.id].final)
+        self.assertEqual(self.ev.ends[a.id].calls, IDS)
+        self.assertLessEqual(ends[0], a.end_ns)
+        self.assertLessEqual(ends[1], b.end_ns)
+        self.assertEqual([x[1] for x in self.ev.bindings.values()], list(IDS))
+        first_sent, second_sent = (x[2] for x in self.ev.bindings.values())
+        self.assertLess(first_sent, self.ev.calls[a.id][1].at_ns)
+        self.assertLess(a.end_ns, self.ev.deliveries[a.id, IDS[0]])
+        self.assertLess(self.ev.deliveries[a.id, IDS[0]], second_sent)
+        self.assertLess(self.ev.deliveries[a.id, IDS[1]], b.start_ns)
+        end = source.plan()
+        self.assertEqual(end.kind, "finish")
+        source.save(trace, end.at)
+        audit = self.ev.audit()
+        self.assertFalse(audit["failures"])
+        self.assertEqual([r["status"] for r in audit["receipts"]], ["failed", "completed", "completed"])

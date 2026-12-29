@@ -104,7 +104,7 @@ git commit -m "Prepare my_task for evaluation"
 gib eval tasks/my_task --profile astra-high --verification "$VERIFY_DIR"
 ```
 
-Use `--profile opus-high` for Claude Code. You can also [evaluate Gemini and OpenCode](CONTRIBUTING.md#model-evaluation).
+Use `--profile opus-high` for Claude Code. The [model evaluation guide](CONTRIBUTING.md#model-evaluation) lists all seven CLIs. The [Harness Adapter specification](docs/harness-adapter.md) explains the timing evidence required for each one.
 
 Pick one qualifying run. Set `EVAL_ID` to its folder name under `output/`.
 

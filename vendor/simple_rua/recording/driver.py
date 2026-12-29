@@ -176,15 +176,19 @@ class TargetDriver:
         poll = getattr(self.source, "poll", None)
         with self.open_runtime(stop) as self.runtime:
             yield self.sample()
-            while not stop.is_set():
-                server.handle_request()
-                if poll is not None and not stop.is_set():
-                    target = poll(self.now)
-                    if target is not None and target >= self.clock.limit:
-                        self.until(self.clock.limit)
-            start = self.now
-            if not self.timed_out:
-                self.until(self.source.finish(self.now))
+            if getattr(self.source, "streaming", False) is True:
+                from .execution import Execution
+                start = Execution(self, server).run(stop)
+            else:
+                while not stop.is_set():
+                    server.handle_request()
+                    if poll is not None and not stop.is_set():
+                        target = poll(self.now)
+                        if target is not None and target >= self.clock.limit:
+                            self.until(self.clock.limit)
+                start = self.now
+                if not self.timed_out:
+                    self.until(self.source.finish(self.now))
             if (self.now + 500) // 1000 > recorder.pts:
                 recorder.append(self.sample(terminal=True), bridge.publish)
             self.record("timeout" if self.timed_out else "finish", start)

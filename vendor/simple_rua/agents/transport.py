@@ -27,6 +27,10 @@ def relay(agent, base, prepare, auth_header):
     secret = "Bearer " + token if auth_header == "Authorization" else token
     evidence = getattr(agent, "evaluation", None)
     errors = []
+    v1 = evidence and evidence.v1
+    on_start = getattr(agent, "provider_start", None) if v1 else None
+    on_chunk = getattr(agent, "provider_chunk", None) if v1 else None
+    on_end = getattr(agent, "provider_end", None) if v1 else None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -45,6 +49,9 @@ def relay(agent, base, prepare, auth_header):
                     if evidence:
                         evidence.begin_request()
                     start = time.monotonic_ns()
+                    request_id = f"request-{start}"
+                    if on_start:
+                        on_start(request_id, start, body)
                     remote.request("POST", target.path.rstrip("/") + self.path, payload,
                                    {"Content-Type": "application/json", **headers})
                     with remote.getresponse() as response:
@@ -52,22 +59,33 @@ def relay(agent, base, prepare, auth_header):
                         self.send_header("Content-Type", response.headers["Content-Type"])
                         self.end_headers()
                         while data := response.read1(65536):
+                            at = time.monotonic_ns()
                             self.wfile.write(data)
+                            if on_chunk:
+                                on_chunk(request_id, at, data)
                         end = time.monotonic_ns()
-                    row = dict(id=f"request-{start}", start_ns=start, end_ns=end,
+                        usage = on_end(request_id, end, response.status) if on_end else None
+                    row = dict(id=request_id, start_ns=start, end_ns=end,
                                status="completed" if response.status == 200 else "failed",
                                model=agent.model, timing_source="provider.http")
+                    if usage:
+                        row["usage"] = usage
                     print(json.dumps(row), file=stream, flush=True)
                     if evidence:
                         evidence.end_request(ModelRequest(**row))
                 finally:
                     remote.close()
             except Exception as exc:
+                if v1:
+                    evidence.fail(f"Provider relay failed: {type(exc).__name__}")
                 errors.append(exc)
                 self.send_error(502)
 
-    with (ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
-          (agent.out / f"trace/{agent.name}-provider.jsonl").open("x") as stream):
+    with ((agent.out / f"trace/{agent.name}-provider.jsonl").open("x") as stream,
+          ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server):
+        # A client can start its next attempt before the old HTTP tail is drained.
+        # Keep the receiver and file alive until all writers have left.
+        server.daemon_threads = False
         thread = Thread(target=server.serve_forever, args=(.05,), daemon=True)
         thread.start()
         try:
@@ -75,5 +93,6 @@ def relay(agent, base, prepare, auth_header):
         finally:
             server.shutdown()
             thread.join()
+            server.server_close()
             if errors:
                 raise RuntimeError("Generation relay failed") from errors[0]

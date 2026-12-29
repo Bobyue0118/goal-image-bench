@@ -6,7 +6,9 @@ import sys
 from dataclasses import replace
 
 from simple_rua import PACKAGE
+from simple_rua.recording.decisions import MissingEvidence
 from simple_rua.system import host
+from .adapter import AllOf, Immediate, ToolResult
 from .base import Harness, Launch, Opening
 
 
@@ -81,6 +83,21 @@ class Codex(Harness):
     events = staticmethod(events)
     audited = True
     fast_tier = True
+    adapter_v1 = True
+    probe_stderr = True
+    mcp_id_key = "callId"
+
+    def dispatch_condition(self, call, history):
+        # Direct robot tools have no readOnlyHint or parallel-server opt-in.
+        return ToolResult(history[-1].call_id) if history else Immediate()
+
+    def resume_condition(self, inference, history):
+        return AllOf(*(ToolResult(c.call_id) for c in history))
+
+    def collect_evidence(self):
+        if not hasattr(self, "probe"):
+            raise MissingEvidence("Codex timing collector was not installed")
+        self.probe.collect()
 
     def configure_evaluation(self, launch):
         self.evaluation.allowed = ("list_mcp_resources", "list_mcp_resource_templates")
@@ -88,6 +105,8 @@ class Codex(Harness):
 
     def observe_evaluation(self, event, stamp):
         ev = self.evaluation
+        if ev.v1:
+            self.probe.observe(event)
         kind = event.get("type")
         if kind not in ("item.started", "item.completed"):
             return
@@ -120,12 +139,23 @@ class Codex(Harness):
 
     def receipts(self, timed_out):
         ev = self.evaluation
+        if ev.v1:
+            self.probe.verify(timed_out)
         stamps = [r for batch in ev.batches for r in batch["records"] if "signal" in r]
         for r in stamps:
             if r["signal"] in ("failed", "incomplete", "http_error"):
                 ev.failures.add(r["signal"])
         receipts = [r for r in stamps if r["signal"] == "completed" and "tier" in r]
         requests = ev.requests()
+        if ev.v1:
+            # The exporter can deliver log batches out of order. Bind the service
+            # receipt inside the measured native attempt, once per completion.
+            completed = [r for r in requests if r.status == "completed"]
+            receipts = [dict(r) for r in sorted(receipts, key=lambda r: r["at"])]
+            for request, receipt in zip(completed, receipts):
+                if not request.start_ns <= receipt["at"] + self.probe.offset <= request.end_ns:
+                    ev.failures.add("codex_receipt_outside_attempt")
+                receipt["request"] = request.id
         if not requests or (not timed_out and any(r.end_ns is None for r in requests)):
             ev.failures.add("incomplete_telemetry")
         if len(receipts) != sum(r.status == "completed" for r in requests):
@@ -151,6 +181,15 @@ class Codex(Harness):
         if evidence:
             # Export promptly even while an early tool is blocking the CLI.
             launch.env.update(OTEL_BSP_SCHEDULE_DELAY="5", OTEL_BLRP_SCHEDULE_DELAY="5")
+        if evidence and evidence.v1:
+            from .codex_probe import CodexProbe, select_v1
+            self.probe = CodexProbe(evidence, self.version())
+            # Stream safe IDs before tool execution. OTLP alone can hold the
+            # enclosing span until the very result the evaluator must release.
+            launch.env["RUST_LOG"] = "error,codex_otel.trace_safe=info"
+            launch = replace(launch, argv=[*launch.argv[:2], "--color", "never",
+                             "-c", 'responses.process_mode="streaming"', *launch.argv[2:]])
+            select = select_v1
         url = self.stack.enter_context(collector(self.out / "trace/codex-timing.jsonl", select,
                                                 receive=evidence.receive if evidence else None))
         options = ["-c", "otel.log_user_prompt=false"]
