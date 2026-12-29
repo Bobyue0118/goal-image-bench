@@ -1,7 +1,6 @@
 """Use the base revision of this file. Read only the task package from the PR."""
 
 import os
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -9,14 +8,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from gib.registry import REVIEW_FRAME, load, task_id
 from gib.registry.branch import resolve
+from gib.registry.history import common_base, git
 from gib.registry.release import check_packet
 
 base, head = sys.argv[1:]
-paths = (
-    subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base + "..." + head])
-    .decode()
-    .split("\0")
-)
+fork = common_base(".", base, head)
+paths = git(".", "diff", "--no-renames", "--name-only", "-z", fork, head).decode().split("\0")
 changed = [Path(p) for p in paths if p]
 if any(len(p.parts) < 3 or p.parts[0] != "tasks" for p in changed):
     raise SystemExit("A task PR may change only its own task folder.")
@@ -25,7 +22,7 @@ if len(folders) != 1:
     raise SystemExit("Submit one task per PR.")
 folder = Path("tasks") / folders.pop()
 # Every manifest must match its folder. Query the base tree, even on a stale PR branch.
-if subprocess.check_output(["git", "ls-tree", "-z", base, "--", folder]):
+if git(".", "ls-tree", "-z", base, "--", folder):
     raise SystemExit(f"Task ID already exists in the repository: {folder.name}")
 if "PR_TITLE" in os.environ:
     prefix = f"Add task {folder.name}: "
@@ -44,4 +41,4 @@ if task.branch and not (folder / "sim/reason.md").is_file():
 if task.branch:
     with tempfile.TemporaryDirectory() as d:
         resolve(task, Path(d))
-print(check_packet(task, head=head))
+print(check_packet(task, head=head, upstream=base))

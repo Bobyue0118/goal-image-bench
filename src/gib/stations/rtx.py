@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation
 from gib.registry.evidence import ISAAC
 
 from .camera import TABLE_Z
-from .stage import export, matrices
+from .stage import export, matrices, sample
 
 
 def command():
@@ -56,7 +56,7 @@ class Sensors:
         self.segments = [i for ids in world.segments.values() for i in ids]
         folder = world.folder.resolve().parent / "renderer"
         folder.mkdir(exist_ok=True)
-        meta = export(world, folder, self.segments, cameras)
+        meta, self.lights = export(world, folder, self.segments, cameras)
         self.cloth = [world.cords[name] for name in meta["cloth"]]
         (folder / "stage.json").write_text(json.dumps(meta))
         self.log = folder / "isaac.log"
@@ -113,6 +113,9 @@ class Sensors:
         packet = (
             mode + np.asarray(intrinsics(cal), dtype="<f8").tobytes() + np.concatenate(transforms).tobytes()
         )
+        if self.lights:
+            levels = [sample(mapping, world.ids, transforms[0]) for mapping in self.lights]
+            packet += np.asarray(levels, dtype="<f4").tobytes()
         if self.cloth:
             particles = world.state.particle_q.numpy()
             packet += b"".join(particles[span].tobytes() for span in self.cloth)

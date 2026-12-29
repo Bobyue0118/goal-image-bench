@@ -215,6 +215,103 @@ class Admission(unittest.TestCase):
         for bad in ("Add task Unit case: Fit a gear", "Add task other: Fit a gear", "Add task unit_case: "):
             self.assertIn("PR title", check(self.base, bad).stderr)
 
+    def old_submission(self):
+        """Create a submitted task on an earlier, real Git tree, then advance the upstream runtime."""
+        from gib.registry.branch import ALLOWED, RUNTIME
+
+        original = self.sha
+        self.git("checkout", "-q", "--detach", self.base)
+        runtime = self.root.parent / "src/gib/runtime"
+        runtime.mkdir(parents=True)
+        for name in ALLOWED:
+            (runtime / name).write_bytes(b"# prior edition\n" + (RUNTIME / name).read_bytes())
+        self.git("add", "src")
+        self.git("commit", "-qm", "Earlier simulator")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("restore", "--source", original, "--worktree", "--", "tasks")
+        self.commit()
+        self.entry["simulator_sha256"] = digest(lambda name: (runtime / name).read_bytes())
+        self.verification.update(self.entry)
+        write_json(self.run / "verification.json", self.verification)
+        self.launch("codex", ASTRA, "high")
+        (self.task.path / "README.md").write_text("Example")
+        self.review_frame(self.task.path)
+        write_json(self.task.path / "submission.json", self.packet())
+        self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        for name in ALLOWED:
+            (runtime / name).write_bytes((RUNTIME / name).read_bytes())
+        self.git("commit", "-qam", "New simulator")
+        self.upstream = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.sha)
+
+    def test_old_submission_survives_upstream_sync_and_release(self):
+        self.old_submission()
+        validator = Path(__file__).resolve().parents[1] / "scripts/check-pr.py"
+        for sync in (False, True):
+            if sync:
+                self.git("merge", "-q", "--no-ff", self.upstream)
+            subprocess.check_output(
+                [sys.executable, "-IB", validator, self.upstream, "HEAD"], cwd=self.root.parent
+            )
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.upstream)
+        self.git("merge", "-q", "--no-ff", head)
+        self.git("commit", "-qm", "Later main update", "--allow-empty")
+        (row,) = freeze(self.root)["tasks"]
+        self.assertEqual(row["simulator_sha256"], digest())
+        self.assertEqual(row["verified_simulator_sha256"], self.entry["simulator_sha256"])
+        packet = self.task.path / "submission.json"
+        packet.write_bytes(packet.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "committed packet"):
+            freeze(self.root)
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "intact task merge"):
+            freeze(self.root)
+
+    def test_old_base_does_not_cover_changed_inputs_or_resigned_packet(self):
+        self.old_submission()
+        self.git("merge", "-q", "--no-ff", self.upstream)
+        (self.task.path / "score.py").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "committed submission"):
+            check_packet(self.task, upstream=self.upstream)
+        packet = self.task.path / "submission.json"
+        write_json(packet, dict(read(packet), task_sha256=self.task.digest()))
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "simulator_sha256"):
+            check_packet(self.task, upstream=self.upstream)
+
+    def test_reverted_runtime_change_cannot_supply_its_own_baseline(self):
+        self.old_submission()
+        runtime = self.root.parent / "src/gib/runtime/dynamics.py"
+        self.git("restore", "--source", self.upstream, "--worktree", "--", "src")
+        packet = self.task.path / "submission.json"
+        packet.write_bytes(packet.read_bytes() + b"\n")
+        self.git("commit", "-qam", "Change source and packet together")
+        self.git("restore", "--source", self.base, "--worktree", "--", "src")
+        self.git("commit", "-qam", "Hide source change")
+        self.assertTrue(runtime.read_bytes().startswith(b"# prior edition"))
+        with self.assertRaisesRegex(ValueError, "only its own task folder"):
+            check_packet(self.task, upstream=self.upstream)
+
+    def test_historical_release_requires_an_intact_merge(self):
+        self.old_submission()
+        with self.assertRaisesRegex(ValueError, "intact task merge"):
+            freeze(self.root)
+        self.git("checkout", "-q", "--detach", self.upstream)
+        self.git("merge", "-q", "--no-ff", "--no-commit", self.sha)
+        (self.task.path / "README.md").write_text("Edited during integration")
+        self.git("commit", "-qam", "Conflict edit")
+        with self.assertRaisesRegex(ValueError, "integration merge changed"):
+            freeze(self.root)
+
+    def test_shallow_history_cannot_authenticate_an_old_submission(self):
+        self.old_submission()
+        path = self.root.parent / "shallow"
+        self.git("clone", "-q", "--depth=1", self.root.parent.as_uri(), str(path))
+        with self.assertRaisesRegex(ValueError, "complete history"):
+            freeze(path / "tasks")
+
     def test_pack_renamed_task_reuses_verification(self):
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -261,6 +358,86 @@ class Admission(unittest.TestCase):
         receipt["run_key"] = run_key(receipt)
         with self.assertRaisesRegex(ValueError, "task_sha256"):
             check_evaluation(task, receipt)
+
+    def test_contact_overflow_blocks_verify_and_eval(self):
+        from contextlib import chdir, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        import mujoco
+        import numpy as np
+        from simple_rua.tools.bridge import Bridge
+
+        from gib.evaluator import flow
+        from gib.runtime.dynamics import Dynamics, InvalidPhysics
+
+        # Force a real native constraint allocation failure on the first substep.
+        boxes = "".join(
+            f'<body pos="{i} 0 1"><freejoint/><geom type="box" size=".3 .3 .3" condim="6"/></body>'
+            for i in range(8)
+        )
+        model = mujoco.MjModel.from_xml_string(
+            '<mujoco><size memory="128K"/><option cone="elliptic" jacobian="dense"/>'
+            f'<worldbody><geom type="plane" size="1 1 .1"/>{boxes}</worldbody></mujoco>'
+        )
+
+        def supervise(run, *args, driver, **kwargs):
+            data = mujoco.MjData(model)
+            data.time = 1.25
+            data.qpos[2::7] = 0.295
+            if warning == mujoco.mjtWarning.mjWARN_BADQACC:
+                # On auto-reset only BADQACC survives the preceding constraint overflow.
+                data.qfrc_applied[0] = 1e20
+            solver = SimpleNamespace(mj_data=data, step=lambda *_: mujoco.mj_step(model, data))
+            sim = SimpleNamespace(solver=solver, solver_substeps=2, a=None, b=None, control=None)
+            driver.runtime = SimpleNamespace(
+                lock=nullcontext(), tick=0, step=1, submit=lambda *_: {}, advance=lambda: Dynamics.step(sim)
+            )
+            driver.frame = 1  # The first motion starts after the initial exposure.
+            driver.source = Mock()
+            driver.source.before.return_value = 0
+            driver.bridge = Bridge(run, driver, Mock(), shell=False, driver=driver)
+            with patch.object(driver.runtime, "submit", side_effect=RuntimeError("bad action")):
+                self.assertEqual(driver.bridge.call("gripper", {"width": 0.04}), {"error": "bad action"})
+            driver.bridge.call("gripper", {"width": 0.04})
+            self.fail("Invalid physics returned as ordinary tool feedback")
+
+        prepared = SimpleNamespace(
+            task=self.task,
+            digest=self.task.digest(),
+            sensor=Mock(),
+            layouts={"final": {}},
+            cameras={"initial": {}, "final": {}},
+            images={key: np.zeros((4, 4, 3), np.uint8) for key in self.task.labels},
+        )
+        session = Mock()
+        evidence = session.start.return_value
+        evidence.fast = False
+        evidence.harness = SimpleNamespace(
+            name="codex", model=ASTRA, effort="high", version=lambda: "fixture"
+        )
+        actions = dict(full=[dict(tool="gripper", width=0.04)], partial=None)
+        for cmd, warning in (
+            ("verify", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_BADQACC),
+        ):
+            out = self.run.parent / f"{cmd}-{warning.name}"
+            out.mkdir()
+            args = SimpleNamespace(
+                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
+            )
+            with (
+                self.subTest(cmd=cmd, warning=warning),
+                chdir(out),  # Keep MuJoCo's native warning log inside the test directory.
+                patch.object(flow, "prepare", return_value=nullcontext(prepared)),
+                patch.object(flow, "invoke", return_value=actions),
+                patch("gib.agents.sandbox.prepare_sandbox"),
+                patch("simple_rua.runner.supervise", side_effect=supervise),
+                self.assertRaisesRegex(InvalidPhysics, rf"{warning.name} at 1\.250000 s"),
+            ):
+                flow.dispatch(args, self.task, out, digest())
+            self.assertFalse((out / ("verification.json" if cmd == "verify" else "evaluation.json")).exists())
 
     def test_pack_freeze_and_dispatch_without_live_model(self):
         from contextlib import nullcontext

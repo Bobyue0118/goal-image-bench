@@ -3,6 +3,7 @@
 import numpy as np
 
 from .checkpoint import Checkpoint, NewtonState
+from .dynamics import InvalidPhysics
 from .safety import Safety
 
 
@@ -123,7 +124,13 @@ class Runtime:
             c.drive(phase)
             if phase and self.newton:
                 self.newton.before = self.newton.capture()
-            self.sim.step()
+            try:
+                self.sim.step()
+            except InvalidPhysics:
+                if not tentative:
+                    raise
+                # Roll back the private tick. Reaching it on the committed path still fails.
+                return False
             if not s.sample(phase, tentative):
                 return False
         c.tick += 1

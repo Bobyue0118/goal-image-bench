@@ -7,7 +7,7 @@ from gib.protocol import EVALUATION, EVIDENCE, POLICY, RELEASE, SUBMISSION
 from gib.registry import load, run_id, task_id, write_json
 from gib.registry.branch import digest
 from gib.registry.evidence import ADMISSION, PROTOCOL, RENDERER, read, require_match, run_key
-from gib.registry.history import committed
+from gib.registry.history import committed, verified_base
 from gib.validation.scoring import difficulty, value
 
 
@@ -60,11 +60,16 @@ def check_evaluation(task, result, *, head="HEAD"):
             raise ValueError("Invalid SHA-256")
 
 
-def check_packet(task, *, head="HEAD"):
+def check_packet(task, *, head="HEAD", upstream=None):
     row = read(task.path / "submission.json")
     base = digest()
     if task.branch and task.branch["base_sha256"] != base:
         raise ValueError("Outdated Newton patch base")
+    task_hash = task.check()
+    runtime = task.branch["patch_sha256"] if task.branch else base
+    verified = runtime
+    if not task.branch and row["simulator_sha256"] != runtime:
+        verified, head = verified_base(task, head, upstream, task_hash)
     require_match(
         row,
         dict(
@@ -72,12 +77,12 @@ def check_packet(task, *, head="HEAD"):
             goals=list(task.goals),
             wrist_protection=POLICY,
             version=task.version,
-            task_sha256=task.check(),
+            task_sha256=task_hash,
             station=task.station,
             protocol=PROTOCOL,
             simulator="newton",
             renderer=RENDERER,
-            simulator_sha256=task.branch["patch_sha256"] if task.branch else base,
+            simulator_sha256=verified,
             time_limit_s=task.time_limit_s,
         ),
     )
@@ -93,8 +98,11 @@ def check_packet(task, *, head="HEAD"):
     if task.evaluation != result["id"]:
         raise ValueError("submission.evaluation does not select this run")
     check_evaluation(task, result, head=head)
-    keys = ("version", "station", "time_limit_s", "task_sha256", "simulator_sha256")
-    return dict(task=task.id, name=task.name, **{key: row[key] for key in keys})
+    keys = ("version", "station", "time_limit_s", "task_sha256")
+    release = dict(task=task.id, name=task.name, **{key: row[key] for key in keys}, simulator_sha256=runtime)
+    if verified != runtime:
+        release["verified_simulator_sha256"] = verified
+    return release
 
 
 def freeze(root):

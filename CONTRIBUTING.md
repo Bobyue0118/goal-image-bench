@@ -4,7 +4,7 @@ Use your own RTX GPU and model quota. Submit one task per pull request. Keep all
 
 ## Checklist before submission
 
-Complete all 14 items in the [PR template](.github/pull_request_template.md). Give a short, task-specific reason or measurement for each check. The [PR description](#pr-description) includes the images and scores that support these checks.
+Complete all 15 items in the [PR template](.github/pull_request_template.md). Give a short, task-specific reason or measurement for each check. The [PR description](#pr-description) includes the images and scores that support these checks.
 
 ### Task design
 
@@ -16,6 +16,7 @@ Complete all 14 items in the [PR template](.github/pull_request_template.md). Gi
 
 - [ ] **Visual fidelity** — The geometry and materials look realistic in the robot's camera views.
 - [ ] **Real-world asset scale** — I checked the assets against plausible real-world dimensions. For any enlargement or reduction outside that range, I used the `simplified_` task prefix and explained the scale change and its reason here.
+- [ ] **Initial state stability** — I verified that the starting arrangement is realistic and that every object has stable support before the robot acts.
 - [ ] **Physical realism** — I reviewed the run locally and checked that contacts, grasping and release behave plausibly.
 - [ ] **Feasibility** — The selected robot could reasonably perform the task on a real tabletop.
 
@@ -33,6 +34,12 @@ Complete all 14 items in the [PR template](.github/pull_request_template.md). Gi
 - [ ] **Evaluated commit in branch history** — The selected evaluation's Git commit is an ancestor of the submitted revision.
 
 Keep reference and model videos local. You do not need to upload or link them.
+
+## Initial state stability
+
+Check how each object would rest in the real scene. Inspect the initial image and the actual contact surfaces, then let the scene settle under gravity with the robot idle. In the PR, describe what supports the objects most likely to tip, slide or roll.
+
+For example, a long, thin rod balanced on one end may stay upright in a perfectly still simulation. A realistic setup could lay it on the table or hold it upright in a stable rack. What matters is whether the support makes sense for the object and the setting.
 
 ## Asset scale and task names
 
@@ -60,7 +67,17 @@ To rename a task, move its folder and update `task.id` together. Edit `task.name
 | `assets/` | Local task resources when needed |
 | `sim/changes.patch`, `sim/reason.md` | Only when the default Newton behavior needs a task-specific change |
 
-The author sets the time limit for everyone. Use the same assets across views. Use `Scene(camera=None)` for the initial layout and preserve the station's calibration, full frame and resolution in every raw observation. The model may crop or zoom an image after receiving it. Goal images can use their own external viewpoints. Both YAM wrist mounts stay fixed. See [authoring](docs/authoring.md) for signatures and units.
+The author sets the time limit for everyone. Use the same assets across views. Use `Scene(camera=None)` for the initial layout and preserve the station's calibration, full frame and resolution in every raw observation. The model may crop or zoom an image after receiving it. See [authoring](docs/authoring.md) for signatures and units.
+
+## Choosing goal images
+
+Use goal images to make the required outcome unambiguous. Every task **must include at least one full-frame goal image of the final state**. It must use exactly the same view as `observe()` with the robot at home. Use `Scene(camera=None)` at the station's native resolution. Franka shows the fixed external view. Dual YAM combines the fixed external view and both wrist views in one image. Close-ups and intermediate goals are optional and cannot replace this image.
+
+If that image uniquely specifies the goal, stop. One image of a study desk is enough when it shows where everything belongs. If a materially different, incorrect result would look the same, add only the views needed to tell them apart. For a different angle, change only the external camera. Both YAM wrist mounts stay fixed.
+
+Use an intermediate goal only when the final state hides a required object, position or condition. If tools must occupy specific slots in a closed drawer, show the closed drawer as the final goal. Add just one image of the open drawer with the tools in place and label it **intermediate**.
+
+Leave the actions to the robot. Omit step-by-step instructions, staged demonstrations, galleries of close-ups and separate images for each scoring criterion.
 
 ## Renderer setup
 
@@ -131,6 +148,8 @@ git commit -m "Submit my_task with its selected evaluation"
 
 `gib submit` checks the run files against `evaluation.json` and writes the ID to `[submission] evaluation` in `task.toml`. It creates `submission.json` with the selected run key, evaluated commit, model result and current reference scores. If the task changed, the command verifies the new images, scoring and robot solution. Supply `--verification "$VERIFY_DIR"` to reuse a matching verification. Submission never calls a model.
 
+If the upstream simulator changes after you submit, preserve the evaluated commit and merge history. For a stock task, check the committed branch from its repository root with `python -IB /path/to/trusted-main/scripts/check-pr.py origin/main HEAD`. Use a clean validator checkout at the fetched upstream tip and full Git history. Replace `origin/main` with your trusted upstream ref if needed. A local `gib check --submission` on an unmerged branch can lack that upstream context. See [historical submissions](docs/architecture.md#historical-submissions).
+
 ## PR description
 
 Open a PR containing only the task folder. Use the title `Add task <task_id>: <brief>`, replacing the placeholders with the exact folder ID and a short description. For example, `Add task simplified_watch_assembly: Fit the gear train, bridge and crown`.
@@ -139,9 +158,9 @@ Follow the [template](.github/pull_request_template.md) in order.
 
 1. **Task overview** — Give the human-readable task name and describe the physical outcome in one or two sentences.
 2. **Why is a goal image needed? (Why isn't language alone enough?)** — Focus on specifying the final state. Give an example of two arrangements a short description could fit. Explain which directions, correspondences or measurements would be awkward to spell out and which view makes them clear. For a tilted cube, a description would have to name the far face, define which edge is up and locate each colour relative to that edge. The views show those relationships together. A sequence of moves answers a different question.
-3. **Scene and goals** — Embed the initial scene, every goal in manifest order and the selected model's final frame. By default each goal shows the final state. Label every earlier stage explicitly, for example **Goal 1 (intermediate)**. Caption the model frame with its unrounded progress below 0.4 and what remained incomplete. Use direct image links pinned to the submitted commit so reviewers can inspect all images inline.
+3. **Scene and goals** — Embed the initial scene, every goal in manifest order and the selected model's final frame. Label each [intermediate goal](#choosing-goal-images) explicitly, for example **Goal 1 (intermediate)**. Explain what the final state hides. Caption the model frame with its unrounded progress below 0.4 and what remained incomplete. Use direct image links pinned to the submitted commit so reviewers can inspect all images inline.
 4. **Evaluation** — Copy the current reference scores, selected model label and unrounded progress from `submission.json`. Link the evaluated commit and summarize changes since that run.
 5. **Score trajectories** — Show how both references and the selected model progressed. Include the start, meaningful gains and losses, and the terminal sample with times or motion numbers and the physical state. Combine matching reference trajectories. If progress stayed flat, show what the robot attempted and why it earned no additional credit. Label scores recomputed on partial histories as offline diagnostics. Only terminal scores are official.
-6. **Submission checklist** — Complete all 14 items with evidence, including the scale comparison and any reason for simplification.
+6. **Submission checklist** — Complete all 15 items with evidence, including how the initial layout is supported, the scale comparison and any reason for simplification.
 
 Keep `output/` private, including videos, model traces, credentials and raw records. Maintainers independently verify and rerun accepted tasks.

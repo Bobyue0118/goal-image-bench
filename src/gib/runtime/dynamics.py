@@ -15,6 +15,26 @@ CONTACT_MIDPOINT = 0.1
 IMPEDANCE_RATIO = 100
 NOSLIP_ITERATIONS = 10
 NOSLIP_TOLERANCE = 1e-11
+CONTACT_ARENA_BYTES = 256 * 1024**2
+# A native auto-reset can erase a preceding allocation warning in the same step.
+INVALID_SOLVE = (
+    mujoco.mjtWarning.mjWARN_CONTACTFULL,
+    mujoco.mjtWarning.mjWARN_CNSTRFULL,
+    mujoco.mjtWarning.mjWARN_BADQPOS,
+    mujoco.mjtWarning.mjWARN_BADQVEL,
+    mujoco.mjtWarning.mjWARN_BADQACC,
+)
+
+
+class InvalidPhysics(FloatingPointError):
+    """An incomplete solve must escape the bridge's recoverable tool errors."""
+
+
+def _check_solver(data, start):
+    counts = data.warning.number
+    for warning in INVALID_SOLVE:
+        if counts[warning]:
+            raise InvalidPhysics(f"MuJoCo {warning.name} at {start:.6f} s")
 
 
 def configure_contacts(m):
@@ -111,6 +131,13 @@ def _configure_flexes(m, world):
             m.flex_friction[0] = np.sqrt(m.flex_friction[0] * m.geom_friction[tips[0]])
 
 
+class _RigidSolver(nt.solvers.SolverMuJoCo):
+    def _init_flexes(self, model, spec, shape_mapping, particles):
+        # Newton runs this hook before compilation even for a rigid-only model.
+        spec.memory = CONTACT_ARENA_BYTES
+        return super()._init_flexes(model, spec, shape_mapping, particles)
+
+
 class _FlexSolver(nt.solvers.SolverMuJoCo):
     """Compile permanent ball joints to flex points, before the stretch equalities."""
 
@@ -136,7 +163,7 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
     def _init_flexes(self, model, spec, shape_mapping, particles):
         # CPU contacts and surface constraints share MuJoCo's precompiled arena.
         if self.cloth:
-            spec.memory = 256 * 1024**2
+            spec.memory = CONTACT_ARENA_BYTES
         for i, body in self.attachments:
             eq = spec.add_equality(objtype=mujoco.mjtObj.mjOBJ_BODY)
             eq.type = mujoco.mjtEq.mjEQ_CONNECT
@@ -217,7 +244,7 @@ class Dynamics:
             # Apply the same zero gap during compilation, before MuJoCo's first
             # forward pass allocates contacts between each triangle and fixture.
             w.model.shape_gap.zero_()
-        solver = _FlexSolver if w.cords else nt.solvers.SolverMuJoCo
+        solver = _FlexSolver if w.cords else _RigidSolver
         self.solver = solver(
             w.model,
             **(dict(world=w) if w.cords else {}),
@@ -228,6 +255,7 @@ class Dynamics:
             impratio=IMPEDANCE_RATIO,
             integrator="discrete" if w.meta.get("cloth") else "implicitfast",
         )
+        _check_solver(self.solver.mj_data, 0.0)
         m = self.solver.mj_model
         assert m.body_gravcomp.sum() > 0
         configure_contacts(m)
@@ -245,7 +273,9 @@ class Dynamics:
         # finer contact solve still records every individual integration step.
         n = self.solver_substeps
         for i in range(n):
+            start = self.solver.mj_data.time
             self.solver.step(self.a, self.b, self.control, None, DT / n)
+            _check_solver(self.solver.mj_data, start)
             if i + 1 < n:
                 self.b.body_f.assign(self.a.body_f)
                 self.b.particle_f.assign(self.a.particle_f)
