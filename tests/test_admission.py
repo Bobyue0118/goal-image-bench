@@ -272,7 +272,7 @@ class Admission(unittest.TestCase):
         from simple_rua.tools.bridge import Bridge
 
         from gib.evaluator import flow
-        from gib.runtime.dynamics import ContactOverflow, Dynamics
+        from gib.runtime.dynamics import Dynamics, InvalidPhysics
 
         # Force a real native constraint allocation failure on the first substep.
         boxes = "".join(
@@ -286,7 +286,11 @@ class Admission(unittest.TestCase):
 
         def supervise(run, *args, driver, **kwargs):
             data = mujoco.MjData(model)
+            data.time = 1.25
             data.qpos[2::7] = 0.295
+            if warning == mujoco.mjtWarning.mjWARN_BADQACC:
+                # On auto-reset only BADQACC survives the preceding constraint overflow.
+                data.qfrc_applied[0] = 1e20
             solver = SimpleNamespace(mj_data=data, step=lambda *_: mujoco.mj_step(model, data))
             sim = SimpleNamespace(solver=solver, solver_substeps=2, a=None, b=None, control=None)
             driver.runtime = SimpleNamespace(
@@ -316,20 +320,24 @@ class Admission(unittest.TestCase):
             name="codex", model=ASTRA, effort="high", version=lambda: "fixture"
         )
         actions = dict(full=[dict(tool="gripper", width=0.04)], partial=None)
-        for cmd in ("verify", "eval"):
-            out = self.run.parent / cmd
+        for cmd, warning in (
+            ("verify", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_CNSTRFULL),
+            ("eval", mujoco.mjtWarning.mjWARN_BADQACC),
+        ):
+            out = self.run.parent / f"{cmd}-{warning.name}"
             out.mkdir()
             args = SimpleNamespace(
                 cmd=cmd, git_commit=self.sha, verification=self.run, session=session, lookahead=False
             )
             with (
-                self.subTest(cmd=cmd),
+                self.subTest(cmd=cmd, warning=warning),
                 chdir(out),  # Keep MuJoCo's native warning log inside the test directory.
                 patch.object(flow, "prepare", return_value=nullcontext(prepared)),
                 patch.object(flow, "invoke", return_value=actions),
                 patch("gib.agents.sandbox.prepare_sandbox"),
                 patch("simple_rua.runner.supervise", side_effect=supervise),
-                self.assertRaises(ContactOverflow),
+                self.assertRaisesRegex(InvalidPhysics, rf"{warning.name} at 1\.250000 s"),
             ):
                 flow.dispatch(args, self.task, out, digest())
             self.assertFalse((out / ("verification.json" if cmd == "verify" else "evaluation.json")).exists())

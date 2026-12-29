@@ -13,7 +13,7 @@ import warp as wp
 
 from gib.embodiments import OFFICIAL, resolve
 from gib.runtime.build import compile_scene
-from gib.runtime.dynamics import ContactOverflow
+from gib.runtime.dynamics import InvalidPhysics
 from gib.runtime.session import Runtime
 from gib.sdk import Scene
 
@@ -33,12 +33,18 @@ class RuntimeTests(unittest.TestCase):
         )
         return Runtime(c, rewindable=True)
 
-    def test_discarded_contact_overflow(self):
+    def test_discarded_solver_failure(self):
         r = self.robot("franka")
         r.advance()
         cp = r.checkpoint()
         data = r.sim.solver.mj_data
-        for warning in (mujoco.mjtWarning.mjWARN_CONTACTFULL, mujoco.mjtWarning.mjWARN_CNSTRFULL):
+        for warning in (
+            mujoco.mjtWarning.mjWARN_CONTACTFULL,
+            mujoco.mjtWarning.mjWARN_CNSTRFULL,
+            mujoco.mjtWarning.mjWARN_BADQPOS,
+            mujoco.mjtWarning.mjWARN_BADQVEL,
+            mujoco.mjtWarning.mjWARN_BADQACC,
+        ):
             with self.subTest(warning=warning):
                 data.warning.number[warning] = 1
                 data.warning.lastinfo[warning] = data.narena
@@ -48,7 +54,7 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(data.warning.lastinfo[warning], 0)
                 r.advance()
                 data.warning.number[warning] = 1
-                with self.assertRaises(ContactOverflow):
+                with self.assertRaisesRegex(InvalidPhysics, warning.name):
                     r.advance()
                 r.restore(cp)
 

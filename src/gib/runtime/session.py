@@ -3,7 +3,7 @@
 import numpy as np
 
 from .checkpoint import Checkpoint, NewtonState
-from .dynamics import ContactOverflow
+from .dynamics import InvalidPhysics
 from .safety import Safety
 
 
@@ -126,7 +126,7 @@ class Runtime:
                 self.newton.before = self.newton.capture()
             try:
                 self.sim.step()
-            except ContactOverflow:
+            except InvalidPhysics:
                 if not tentative:
                     raise
                 # Roll back the private tick. Reaching it on the committed path still fails.
