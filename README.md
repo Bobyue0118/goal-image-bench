@@ -94,7 +94,7 @@ Each cell shows final progress / efficiency, averaged over two runs.
 
 What can you show a robot in a picture that it still struggles to do?
 
-**[Join us as a co-author!](CONTRIBUTING.md#join-us-as-a-co-author)** Submit one or more tasks before **January 18, 2027 at 23:59 AoE** (Anywhere on Earth). If we accept at least one of them, you will be listed as a co-author on the Goal Image Bench paper.
+**[Join us as a co-author!](CONTRIBUTING.md#join-us-as-a-co-author)** Submit one or more tasks before **January 12, 2027 at 23:59 AoE** (Anywhere on Earth). If we accept at least one of them, you will be listed as a co-author on the Goal Image Bench paper.
 
 - **The image matters.** The goal is hard to put into words.
 - **It can be solved.** Your own solution scores 1.0 twice.

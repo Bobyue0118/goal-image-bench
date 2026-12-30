@@ -2,7 +2,7 @@
 
 Have a task in mind? We’d love to build Goal Image Bench with you!
 
-Submit one or more tasks via pull requests to the `task` branch before **January 18, 2027 at 23:59 AoE** (Anywhere on Earth).
+Submit one or more tasks via pull requests to the `task` branch before **January 12, 2027 at 23:59 AoE** (Anywhere on Earth).
 
 **If we accept at least one of those tasks, you’ll be listed as a co-author on the Goal Image Bench paper.**
 
