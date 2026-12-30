@@ -3,7 +3,7 @@
 This CLI can dispatch before message_stop and waits for the HTTP body to end.
 Keep Claude's own authentication and request bytes. Never persist headers or payloads.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -263,7 +263,6 @@ def messages(agent, launch):
     active = Lock()
     evidence = agent.evaluation
     connection = HTTPConnection if agent.test_url else HTTPSConnection
-    conn = connection(target.hostname, target.port, timeout=600)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -278,6 +277,14 @@ def messages(agent, launch):
                 evidence.fail("Overlapping Claude service attempts")
                 self.send_error(409)
                 return
+            # Robot simulation can outlast an upstream keep-alive. Never replay a POST.
+            try:
+                with closing(connection(target.hostname, target.port, timeout=600)) as conn:
+                    self.relay(conn)
+            finally:
+                active.release()
+
+        def relay(self, conn):
             started = False
             try:
                 if not self.headers.get("User-Agent", "").startswith(f"claude-cli/{VERSION} "):
@@ -316,13 +323,10 @@ def messages(agent, launch):
                                model=agent.model, usage=stream.usage, timing_source="claude.messages")
                     print(json.dumps(row), file=receipts, flush=True)
             except Exception as exc:
-                conn.close()
                 evidence.fail(str(exc) if isinstance(exc, ClaudeError) else
                               f"Invalid Claude service stream ({type(exc).__name__})")
                 if not started:
                     self.send_error(502)
-            finally:
-                active.release()
 
     with ((agent.out / "trace/claude-provider.jsonl").open("x") as receipts,
           ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server):
@@ -333,4 +337,3 @@ def messages(agent, launch):
         finally:
             server.shutdown()
             thread.join()
-            conn.close()

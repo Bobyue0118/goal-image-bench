@@ -272,6 +272,50 @@ class ClaudeAdapter(unittest.TestCase):
             forward(io.BytesIO(b"".join(map(sse, events))), io.BytesIO(), stream)
         self.assertFalse(self.ev.ends)
 
+    def test_each_request_owns_its_upstream_connection(self):
+        from http.client import HTTPConnection
+        from urllib.parse import urlsplit
+
+        from simple_rua.agents.claude_relay import messages as relay
+
+        connections = []
+
+        class Local(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                connections.append(self.connection)
+                data = b"".join(map(sse, messages(len(connections))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), Local))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.agent.test_url = f"http://127.0.0.1:{server.server_port}"
+        launch = SimpleNamespace(argv=["claude", "--session-id", "private"])
+        headers = {"User-Agent": "claude-cli/2.1.358 fixture", "X-Claude-Code-Session-Id": "private"}
+        with relay(self.agent, launch) as url:
+            target = urlsplit(url)
+            for _ in range(2):
+                client = HTTPConnection(target.hostname, target.port, timeout=3)
+                self.addCleanup(client.close)
+                client.request("POST", target.path + "/v1/messages", json.dumps(self.request), headers)
+                with client.getresponse() as response:
+                    self.assertEqual(response.status, 200)
+                    response.read()
+        self.assertEqual(len(connections), 2)
+        self.assertIsNot(connections[0], connections[1])
+        self.assertEqual(len(self.ev.ends), 2)
+        self.assertFalse(self.ev.failures)
+
     def test_unrelated_provider_never_receives_credentials(self):
         from http.client import HTTPConnection
         from urllib.parse import urlsplit
