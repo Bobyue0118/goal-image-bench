@@ -210,7 +210,15 @@ class ClaudeAdapter(unittest.TestCase):
             )
         self.assertFalse(self.ev.deliveries)
 
+    def result_clock(self):
+        # Put the recorded timestamp one second after boot, even on freshly booted hosts.
+        offset = 1_000_000_000 - 1_798_543_834_197_000_000
+        self.enterContext(patch("simple_rua.agents.claude_relay.calibrate", return_value=(1, offset)))
+        self.trace = self.agent.transcript = Transcript(self.agent)
+        return 1_000_000_000
+
     def test_delayed_image_output_keeps_the_native_result_timestamp(self):
+        source = self.result_clock()
         cid = IDS[0]
         self.trace.calls[cid] = ("claude-1", "msg_1", "mcp__robot__" + TOOL)
         self.trace.seen.add(cid)
@@ -220,7 +228,6 @@ class ClaudeAdapter(unittest.TestCase):
             message=dict(content=[dict(type="tool_result", tool_use_id=cid)]),
             tool_result_meta=[dict(id=cid)],
         )
-        source = 1_798_543_834_197_000_000 + self.trace.offset
         # A later RPC can arrive before stdout has drained the preceding image.
         self.ev.bind(cid, 6, source - 3_000_000)
         self.ev.returned[6] = source - 2_000_000
@@ -229,11 +236,11 @@ class ClaudeAdapter(unittest.TestCase):
         self.assertEqual(self.ev.deliveries["claude-1", cid], source)
 
     def test_invalid_native_result_clock_fails_closed(self):
+        source = self.result_clock()
         for bad in (None, "", "11:30:34.197Z", "2026-12-29T11:30:34.197+01:00"):
             with self.assertRaisesRegex(ValueError, "timestamp"):
                 self.trace._result_time(IDS[0], bad, 1)
         stamp = "2026-12-29T11:30:34.197Z"
-        source = 1_798_543_834_197_000_000 + self.trace.offset
         with self.assertRaisesRegex(ValueError, "unique"):
             self.trace._result_time(IDS[0], stamp, source)
         self.ev.bind(IDS[0], 6, source - 3_000_000)
