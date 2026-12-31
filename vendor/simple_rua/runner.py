@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 
 from . import PACKAGE
@@ -154,7 +155,13 @@ def supervise(out, env, agent, policy, model, effort, cleanup, *, harness=None, 
             raise ValueError("No scripted policy for this task. Supply a harness or --policy module:function")
         cmd = [sys.executable, "-uB", "-m", "simple_rua.agents.scripted", str(out), policy, *sorted(bridge.allowed)]
         if replay:
-            bridge.run_command = host.prepare_shell(out, cleanup)
+            # Reproduce the public tool list even for motion-only recordings.
+            # Reference actions never call run and need no command sandbox.
+            @cache
+            def shell():
+                return host.prepare_shell(out, cleanup)
+
+            bridge.run_command = lambda cmd: shell()(cmd)
     elif harness is not None:
         bridge.run_command = host.prepare_shell(out, cleanup)
     else:

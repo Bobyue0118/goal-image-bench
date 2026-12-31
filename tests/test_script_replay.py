@@ -1,8 +1,10 @@
 """Replay must measure the script that ran during the episode."""
 
 import json
+import os
 import shlex
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +29,65 @@ class ScriptReplayTest(unittest.TestCase):
     def record(self, result, cmd="true"):
         self.recorder.run(7, cmd, lambda _: result)
         self.recorder.close()
+
+    def test_motion_only_record_needs_no_script_python(self):
+        with patch("simple_rua.recording.scripts._python", side_effect=AssertionError):
+            self.recorder.close()
+            report = audit.audit(self.root, 1000)
+        self.assertEqual(report["rounds"], [[], [], []])
+        self.assertEqual(report["total_ns"], 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux command sandbox")
+    def test_sandbox_never_uses_an_external_python(self):
+        from simple_rua.system.linux.landlock import python_executable
+
+        private = self.base / "agent-python"
+        private.mkdir()
+        with patch.object(sys, "prefix", str(self.base)):
+            with self.assertRaisesRegex(RuntimeError, "setup-agent"):
+                python_executable()
+            (private / "python").symlink_to(sys.executable)
+            with self.assertRaisesRegex(RuntimeError, "setup-agent"):
+                python_executable()
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux command sandbox")
+    def test_landlock_keeps_truncation_and_all_available_isolation(self):
+        from simple_rua.system.linux.landlock import _ruleset
+
+        with self.assertRaisesRegex(RuntimeError, "truncation"):
+            _ruleset(2)
+        for abi, size in ((3, 8), (4, 16), (5, 16), (6, 24)):
+            with self.subTest(abi=abi):
+                attrs, writable = _ruleset(abi)
+                self.assertEqual(len(attrs), size)
+                self.assertEqual(int.from_bytes(attrs[:8], "little"), (1 << (15 if abi < 5 else 16)) - 1)
+                self.assertFalse(writable & (1 << 15))
+        self.assertEqual(_ruleset(6)[0][16:], (3).to_bytes(8, "little"))
+
+    @unittest.skipUnless(os.environ.get("GIB_TEST_AGENT") == "1", "requires the installed Linux sandbox")
+    def test_private_interpreter_live_and_three_audit_rounds(self):
+        from PIL import Image
+        from simple_rua.system.linux.landlock import python_executable
+        from simple_rua.tools import sandbox
+
+        from gib.agents.sandbox import prepare_sandbox
+
+        run = self.base / "live"
+        for name in ("obs", "work", "trace"):
+            (run / name).mkdir(parents=True)
+        Image.new("RGB", (16, 16)).save(run / "obs/goal.png")
+        prepare_sandbox(run, None)
+        recorder = ScriptRecorder(run)
+        cmd = """python3 -c 'import sys, scipy; print(sys.executable); print(sys.version.split()[0])'"""
+        result = recorder.run(1, cmd, lambda text: sandbox.run(run, text))
+        self.assertEqual(result["exit_code"], 0, result)
+        executable, version = result["output"].splitlines()
+        self.assertEqual(Path(executable).resolve(), python_executable())
+        self.assertTrue(version.startswith("3.12."))
+        recorder.close()
+        self.assertEqual(ScriptPackage(run).manifest["python"], version)
+        report = audit.audit(run, 18_000_000_000)
+        self.assertEqual([len(r) for r in report["rounds"]], [1, 1, 1])
 
     def test_relocated_snapshot_preserves_data_and_original_command(self):
         (self.work / "input").write_text("saved")

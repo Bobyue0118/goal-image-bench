@@ -1,20 +1,35 @@
 import json
 import os
 import shutil
-import subprocess
 import sys
+import tempfile
+from datetime import datetime
 from pathlib import Path
+
+
+def check_agent():
+    """Exercise the same command boundary and CPU affinity used by model runs."""
+    from PIL import Image
+
+    from gib.evaluator.audit import _preflight
+
+    folder = Path("output")
+    folder.mkdir(exist_ok=True)
+    prefix = datetime.now().strftime("%y%m%d-%H%M%S-doctor-")
+    with tempfile.TemporaryDirectory(dir=folder, prefix=prefix) as name:
+        root = Path(name).resolve()
+        for sub in ("work", "obs", "trace"):
+            (root / sub).mkdir()
+        Image.new("RGB", (16, 16)).save(root / "obs/goal.png")
+        result = prepare_sandbox(root, None)
+        _preflight(root)
+        print("Model sandbox and script audit OK", result.strip())
 
 
 def prepare_sandbox(out, camera):
     from simple_rua.tools import sandbox
 
-    # The stock sandbox exposes /usr/bin/python3, not the simulator venv.
-    lib = subprocess.check_output(
-        ["/usr/bin/python3", "-ISB", "-c", "import sys; print('python%d.%d' % sys.version_info[:2])"],
-        text=True,
-    ).strip()
-    target = out / "work/.local/lib" / lib
+    target = out / "work/.local/lib/python3.12"
     target.mkdir(parents=True)
     site = Path(sys.prefix) / "agent-site"
     if not site.is_dir():
@@ -35,8 +50,10 @@ from PIL import Image
 import numpy as np
 import scipy
 from scipy.optimize import linear_sum_assignment
-import errno, os, socket
+import errno, os, socket, sys
 from pathlib import Path
+if sys.version_info[:2] != (3, 12):
+    raise RuntimeError(f'Expected Python 3.12 in the script sandbox, found {sys.version}')
 obs = Path(os.environ['OBS'])
 for module in (np, scipy, Image):
     if not Path(module.__file__).parent.parent.samefile(obs / '.python'):
@@ -54,9 +71,11 @@ for op in (lambda: (obs/'probe').touch(), lambda: Path('../trace').stat() and os
             raise
         continue
     raise RuntimeError('Unexpected sandbox access')
-print('numpy', np.__version__, 'scipy', scipy.__version__, 'Pillow', Image.__version__, 'goal', img.size)
+print('Python', sys.version.split()[0], 'numpy', np.__version__, 'scipy', scipy.__version__,
+      'Pillow', Image.__version__, 'goal', img.size)
 PY""",
     )
     (out / "sandbox.json").write_text(json.dumps(check, indent=2))
     if check["exit_code"]:
         raise RuntimeError(check["output"])
+    return check["output"]

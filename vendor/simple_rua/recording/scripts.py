@@ -27,7 +27,8 @@ def _packages(site):
 
 
 def _python():
-    return subprocess.check_output(["/usr/bin/python3", "-ISB", "-c",
+    from simple_rua.system import host
+    return subprocess.check_output([host.confinement.python_executable(), "-ISB", "-c",
                                     "import sys; print(sys.version.split()[0])"], text=True).strip()
 
 
@@ -108,7 +109,8 @@ class ScriptRecorder:
     def close(self):
         if self.pending:
             raise RuntimeError("Incomplete script call, cannot seal the recording")
-        manifest = dict(schema=SCHEMA, count=self.count, packages=self.packages, python=_python(),
+        manifest = dict(schema=SCHEMA, count=self.count, packages=self.packages,
+                        python=_python() if self.packages else None,
                         work_dir=str(self.root / "work"),
                         calls_sha256=_digest(self.path / "calls.jsonl"))
         with (self.path / "manifest.json").open("x") as stream:

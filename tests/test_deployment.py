@@ -69,6 +69,9 @@ def actions():
                 self.assertEqual([r["progress"] for r in report["scores"]], [1, 1])
                 self.assertTrue(0 < report["partial"]["progress"] < 1)
                 original = out / "reference-1"
+                scripts = json.loads((original / "scripts/manifest.json").read_text())
+                self.assertEqual(scripts["count"], 0)
+                self.assertIsNone(scripts["python"])
                 replay = self.cli("replay", task, "--run", original)
                 matches = json.loads((replay / "comparison.json").read_text())
                 self.assertTrue(all(matches.values()))

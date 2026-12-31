@@ -103,9 +103,24 @@ Use an intermediate goal only when the final state hides a required object, posi
 
 Leave the actions to the robot. Omit step-by-step instructions, staged demonstrations, galleries of close-ups and separate images for each scoring criterion.
 
+## Lightweight setup
+
+To create a task or check its files without the simulator, start in a fresh checkout.
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --no-deps -e . 'Pillow==13.0.0'
+source .venv/bin/activate
+gib new my_task --name "Assemble a wooden toy" --station dual_yam
+```
+
+Use `gib check tasks/my_task` once the task files and images are in place. To add simulation later, continue the [full setup](README.md#get-started) from `uv sync --frozen` and skip the second `gib new`.
+
 ## Renderer setup
 
 You’ll need access to an NVIDIA RTX GPU for rendering. Follow the [installation steps](README.md#get-started) from the checkout root. Newton uses Python 3.12. The headless renderer requires Python 3.11 with Isaac Sim 5.0.0.0, its extension cache and Warp 1.8.1. Keep those packages separate from Newton's Warp install. If you already have that environment, set `GIB_ISAAC_PYTHON` to its absolute Python executable path and skip creating `.venv-isaac`. The default GPU is device 0. Use `GIB_ISAAC_GPU` to select a different Kit device.
+
+The Isaac Sim 5.0 Linux wheels require glibc 2.35 or newer. On an older host, use the lightweight setup above and render on a compatible machine. Neither preview nor reference verification needs the agent sandbox, user systemd or Landlock.
 
 Review the NVIDIA Omniverse license before running the renderer. If you accept its terms, set `OMNI_KIT_ACCEPT_EULA=YES` in your shell for headless execution. Run `gib doctor` to check package versions and `gib preview` to test rendering on your GPU. A failed capture leaves Isaac and Kit logs in the output directory under `renderer/`.
 
@@ -137,7 +152,15 @@ Verification needs a reachable partial score and two full scores. For a puzzle, 
 
 Harder tasks reveal the limits of today’s frontier models. Designing a task that stumps even these models is especially challenging. That’s why we will give priority to tasks where either Astra-6.3 or Opus-5.6 scores below 0.4.
 
-Evaluation runs locally on your GPU and uses your model quota. To make the most of it, [verify your reference](#verify-the-reference) first. Check the [tested versions and supported modes](docs/harness-adapter.md#implemented-linux-modes), [set up your chosen CLI](#cli-setup-and-other-models) on `PATH` and run `bash scripts/setup-agent.sh` once per installation.
+Evaluation runs locally on your GPU and uses your model quota. [Verify your reference](#verify-the-reference) first. Check the [tested versions and supported modes](docs/harness-adapter.md#implemented-linux-modes) and [set up your chosen CLI](#cli-setup-and-other-models) on `PATH`.
+
+Model evaluation and replays containing scripts need a working `systemd-run --user` session and Landlock ABI 3 or newer. Install the sandbox once after the full setup, including when upgrading from the old system Python sandbox.
+
+```sh
+bash scripts/setup-agent.sh
+```
+
+uv installs a private CPython 3.12 under `.venv/agent-python`. Leave the system Python unchanged. The optional `gib doctor --agent` diagnostic tests script isolation, imports and audit CPU affinity without starting the renderer or contacting a model.
 
 ### Run a model for your PR
 

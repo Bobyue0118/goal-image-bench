@@ -15,7 +15,8 @@ from gib.registry import STATIONS, create, load, run_id, task_id, task_name, wri
 def parser():
     root = argparse.ArgumentParser(prog="gib", description=__doc__)
     sub = root.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("doctor", help="Inspect the local runtime and GPU")
+    doctor = sub.add_parser("doctor", help="Inspect the local runtime and GPU")
+    doctor.add_argument("--agent", action="store_true", help="Test only the model script sandbox and audit")
     new = sub.add_parser("new", help="Create an empty robot station")
     new.add_argument("id", type=task_id)
     new.add_argument("--name", type=task_name, help="Human-readable task title")
@@ -90,6 +91,13 @@ def main():
         print(create(args.parent / args.id, args.station, args.name).resolve())
         return
     if args.cmd == "doctor":
+        if args.agent:
+            from gib.agents.sandbox import check_agent
+
+            check_agent()
+            return
+        import platform
+
         import newton
         import warp as wp
 
@@ -98,11 +106,13 @@ def main():
         from gib.stations.rtx import check_runtime
 
         print("Python", sys.version.split()[0], "Newton", newton.__version__)
+        print("Host", platform.system(), platform.machine(), *platform.libc_ver())
+        print("Isaac Sim 5.0 Linux wheels target glibc 2.35 or newer.")
         check_runtime()
         print("Renderer", RENDERER, ISAAC)
         print("Newton base", digest())
         print("GPU", wp.get_device("cuda:0").name)
-        print("Agent dependencies", "installed" if (Path(sys.prefix) / "agent-site").is_dir() else "missing")
+        print("To test the model sandbox separately, run gib doctor --agent.")
         return
     if args.cmd in ("freeze", "suite"):
         from gib.registry.release import freeze, run_suite
