@@ -122,7 +122,7 @@ You’ll need access to an NVIDIA RTX GPU for rendering. Follow the [installatio
 
 The Isaac Sim 5.0 Linux wheels require glibc 2.35 or newer. On an older host, use the lightweight setup above and render on a compatible machine. Neither preview nor reference verification needs the agent sandbox, user systemd or Landlock.
 
-Review the NVIDIA Omniverse license before running the renderer. If you accept its terms, set `OMNI_KIT_ACCEPT_EULA=YES` in your shell for headless execution. Run `gib doctor` to check package versions and `gib preview` to test rendering on your GPU. A failed capture leaves Isaac and Kit logs in the output directory under `renderer/`.
+Review the NVIDIA Omniverse license before running the renderer. If you accept its terms, set `OMNI_KIT_ACCEPT_EULA=YES` in your shell for headless execution. Run `gib doctor` to check package versions and `gib preview` to test rendering on your GPU. The first preview can take several minutes while RTX compiles shaders. You can follow startup in `renderer/kit.log` inside the output directory.
 
 Regenerate images and verification evidence from older renderers before submitting. Compare the new PNGs before using `--save --replace`.
 
