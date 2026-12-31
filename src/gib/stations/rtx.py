@@ -76,11 +76,13 @@ class Sensors:
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
-        self.socket.settimeout(600)
+        # First launch can spend over ten minutes compiling RTX shaders.
+        self.socket.settimeout(1200)
         self.stream = self.socket.makefile("rb")
         try:
             if self.stream.read(1) != b"K":
                 raise RuntimeError(f"Isaac Sim initialization failed. See {self.log}")
+            self.socket.settimeout(600)
         except BaseException:
             self.close()
             raise

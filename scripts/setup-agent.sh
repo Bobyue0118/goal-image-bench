@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Separate dependencies for the restricted system Python exposed by the run tool.
+# The run tool uses a private CPython, independent of the host and Newton.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-/usr/bin/python3 -c 'import sys;assert sys.version_info[:2]==(3,12),"Expected system Python 3.12"'
-uv pip install --python /usr/bin/python3 --target .venv/agent-site --no-deps \
+test -x .venv/bin/python || { echo "Run uv sync --frozen first" >&2; exit 1; }
+export UV_PYTHON_INSTALL_DIR="$PWD/.venv/agent-python"
+uv python install --no-bin --compile-bytecode 3.12
+# Ignore any activated virtualenv, including the Newton one.
+python=$(uv python find --system --managed-python --no-project 3.12)
+uv pip install --python "$python" --target .venv/agent-site --no-deps \
     numpy==1.26.4 pillow==13.0.0 scipy==1.17.1
+ln -sfn "$python" "$UV_PYTHON_INSTALL_DIR/python"

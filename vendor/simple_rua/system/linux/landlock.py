@@ -36,24 +36,35 @@ PROBE = 'set -e; ls "$OBS" >/dev/null; f=$(mktemp); echo ok > "$f"; cat "$f"; rm
 READY = b"simple-rua: sandbox ready\n"
 
 
+def python_executable():
+    root = Path(sys.prefix).resolve() / "agent-python"
+    python = (root / "python").resolve()
+    # Both the interpreter and its sibling lib/ must stay under the private prefix.
+    if not python.is_file() or not python.parent.parent.is_relative_to(root):
+        raise RuntimeError("Missing private Python 3.12. Run bash scripts/setup-agent.sh")
+    return python
+
+
 def command(root, *, cpus=None):
     args = ["/usr/bin/systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect"]
     args += ["--property=" + prop for prop in PROPERTIES]
     if cpus is not None:
         # The user service manager launches the payload, not the process calling systemd-run.
         args.append("--property=CPUAffinity=" + " ".join(map(str, cpus)))
-    args += ["/usr/bin/python3", "-ISB", str(Path(__file__).resolve()), str(root)]
+    args += [str(python_executable()), "-ISB", str(Path(__file__).resolve()), str(root)]
     if cpus is not None:
         args.extend(map(str, cpus))
     return args, {"PATH": "/usr/bin", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
 
 
 def _ruleset(abi):
-    if abi < 4:
-        raise RuntimeError(f"Landlock ABI 4+ required, found {abi}")
-    # Handle all filesystem rights through TRUNCATE (ABI 4) or IOCTL_DEV (ABI 5).
+    if abi < 3:
+        raise RuntimeError(f"Landlock ABI 3+ required for file truncation protection, found {abi}")
+    # TRUNCATE arrived in ABI 3. ABI 4 adds TCP rules, but seccomp already denies sockets.
     all_fs = (1 << (16 if abi >= 5 else 15)) - 1
-    attrs = struct.pack("=QQ", all_fs, 0)
+    attrs = struct.pack("=Q", all_fs)
+    if abi >= 4:
+        attrs += struct.pack("=Q", 0)
     if abi >= 6:
         attrs += struct.pack("=Q", 3)  # Scope abstract Unix sockets and signals.
     # No character/block devices, named sockets or device ioctls.
@@ -81,11 +92,16 @@ def restrict(work, obs):
     attrs, writable = _ruleset(syscall(444, 0, 0, 1))
     execute, write, read, listing = 1, 2, 4, 8
     rules = syscall(444, attrs, len(attrs), 0)
+    # Only the private interpreter and its libraries are visible from the project environment.
+    python = Path(sys.executable)
     for path, rights in (
         (work, writable), (obs, read | listing),
+        (python, execute | read), (python.parent.parent / "lib", read | listing),
         ("/usr/bin", execute | read | listing),
         ("/usr/lib", execute | read | listing),
         ("/etc/ld.so.cache", read), ("/dev/null", read | write),
+        # Standalone CPython builds without getrandom() read their hash seed here.
+        ("/dev/urandom", read),
     ):
         fd = os.open(path, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
@@ -96,7 +112,7 @@ def restrict(work, obs):
             os.close(fd)
     syscall(446, rules, 0)
     os.close(rules)
-    return "/usr/bin/bash", {"PATH": "/usr/bin"}
+    return "/usr/bin/bash", {"PATH": f"{python.parent}:/usr/bin"}
 
 
 def _verify(work, obs):

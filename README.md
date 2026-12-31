@@ -127,7 +127,7 @@ What can you show a robot in a picture that it still struggles to do?
 
 ### Get started
 
-You need Linux x86-64, an NVIDIA RTX GPU, Git, uv and Python 3.12. Building and checking a task requires no model account.
+Use Linux x86-64, Git and uv. No specific Ubuntu release or system Python version is required. You can [create and check a task](CONTRIBUTING.md#lightweight-setup) with Python 3.12 and Pillow alone. Preview and reference verification need an NVIDIA RTX GPU and the [Isaac Sim renderer](CONTRIBUTING.md#renderer-setup). [Model evaluation](CONTRIBUTING.md#model-evaluation) also needs a model account and the script sandbox.
 
 1. [Fork this repository](https://github.com/GoalImageBench/goal-image-bench/fork) with **Copy the `main` branch only** selected.
 2. Set up your fork and open an empty station. Replace `YOUR_LOGIN` and `my_task` with your own names.
