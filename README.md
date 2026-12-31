@@ -66,27 +66,40 @@ This principle lets us evaluate long tasks in parallel across many machines whil
 
 ## First results
 
+Each agent ran twice on each of **15 tasks**. The chart gives equal weight to all 10 Easy tasks and 5 Hard tasks. Select **All** on the [leaderboard](https://goalimagebench.github.io/#leaderboard) to see these scores. Small gaps between agents may not be meaningful.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/leaderboard-dark.webp">
-  <img src="docs/images/readme/leaderboard-light.webp" width="100%" alt="Overall scores. GPT-6.3-Astra (high fast) 0.28, GPT-6.3-Astra (high) 0.20, Opus-5.6 (high) 0.13, Fable-5.2 (high) 0.05, DeepSeek-V4.1-Flash (high) 0.02, Gemini-4-Neon (high) 0.00.">
+  <img src="docs/images/readme/leaderboard-light.webp" width="100%" alt="Overall scores across all 15 tasks. GPT-6.3-Astra (high fast) 0.65, GPT-6.3-Astra (high) 0.58, Opus-5.6 (high) 0.48, Fable-5.2 (high) 0.21, Gemini-4-Neon (high) 0.16, DeepSeek-V4.1-Flash (high) 0.10.">
 </picture>
-
-Every agent runs each of the five tasks above twice, and the scores are averaged. Small gaps between agents may not be meaningful.
 
 <details>
 <summary><strong>Scores for each task</strong></summary>
 
 <br>
 
-Each cell shows final progress / efficiency, averaged over two runs.
+Each cell shows final progress / efficiency, averaged over two runs. Select a task to see its images, ranking and speedrun times.
 
-| Task | GPT-6.3-Astra (high fast) | GPT-6.3-Astra (high) | Opus-5.6 (high) | Fable-5.2 (high) | DeepSeek-V4.1-Flash (high) | Gemini-4-Neon (high) |
+| Easy task | GPT-6.3-Astra (high fast) | GPT-6.3-Astra (high) | Opus-5.6 (high) | Fable-5.2 (high) | Gemini-4-Neon (high) | DeepSeek-V4.1-Flash (high) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tengwang Pavilion | 0.78 / 0.44 | 0.29 / 0.19 | 0.18 / 0.13 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
-| Watch assembly | 0.08 / 0.04 | 0.24 / 0.08 | 0.02 / 0.03 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
-| Study desk | 0.24 / 0.13 | 0.25 / 0.15 | 0.16 / 0.11 | 0.16 / 0.10 | 0.11 / 0.04 | 0.02 / 0.02 |
-| Marble run | 0.22 / 0.14 | 0.18 / 0.12 | 0.27 / 0.11 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
-| Spice caddy | 0.44 / 0.28 | 0.38 / 0.14 | 0.21 / 0.09 | 0.17 / 0.10 | 0.00 / 0.02 | 0.00 / 0.00 |
+| [Toy repair](https://goalimagebench.github.io/#task-toy-repair) | 0.90 / 0.56 | 0.85 / 0.53 | 0.83 / 0.41 | 0.39 / 0.25 | 0.01 / 0.01 | 0.19 / 0.04 |
+| [Kitchen cleanup](https://goalimagebench.github.io/#task-kitchen-cleanup) | 1.00 / 0.52 | 0.95 / 0.47 | 0.56 / 0.22 | 0.08 / 0.04 | 0.00 / 0.03 | 0.00 / 0.00 |
+| [Meal prep](https://goalimagebench.github.io/#task-meal-prep) | 0.99 / 0.68 | 0.88 / 0.62 | 0.84 / 0.40 | 0.31 / 0.13 | 0.00 / 0.00 | 0.09 / 0.04 |
+| [Bedside table](https://goalimagebench.github.io/#task-bedside-table) | 1.00 / 0.76 | 0.83 / 0.50 | 0.58 / 0.22 | 0.00 / 0.00 | 0.08 / 0.06 | 0.17 / 0.06 |
+| [Movie night](https://goalimagebench.github.io/#task-movie-night) | 0.99 / 0.56 | 0.98 / 0.57 | 0.56 / 0.30 | 0.30 / 0.09 | 0.13 / 0.03 | 0.25 / 0.10 |
+| [Tea service](https://goalimagebench.github.io/#task-tea-service) | 1.00 / 0.83 | 1.00 / 0.77 | 0.98 / 0.62 | 0.59 / 0.32 | 0.25 / 0.07 | 0.23 / 0.11 |
+| [Coffee table](https://goalimagebench.github.io/#task-coffee-table) | 0.99 / 0.84 | 0.91 / 0.73 | 0.99 / 0.71 | 0.55 / 0.25 | 0.68 / 0.31 | 0.32 / 0.08 |
+| [Homework desk](https://goalimagebench.github.io/#task-homework-desk) | 0.88 / 0.76 | 0.75 / 0.66 | 0.88 / 0.63 | 0.39 / 0.25 | 0.68 / 0.31 | 0.49 / 0.11 |
+| [Craft desk](https://goalimagebench.github.io/#task-craft-desk) | 1.00 / 0.80 | 1.00 / 0.70 | 1.00 / 0.64 | 0.64 / 0.34 | 0.76 / 0.32 | 0.29 / 0.07 |
+| [Breakfast bar](https://goalimagebench.github.io/#task-breakfast-bar) | 1.00 / 0.72 | 1.00 / 0.70 | 1.00 / 0.71 | 0.53 / 0.25 | 0.89 / 0.25 | 0.13 / 0.02 |
+
+| Hard task | GPT-6.3-Astra (high fast) | GPT-6.3-Astra (high) | Opus-5.6 (high) | Fable-5.2 (high) | Gemini-4-Neon (high) | DeepSeek-V4.1-Flash (high) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Tengwang Pavilion](https://goalimagebench.github.io/#task-tengwang-pavilion) | 0.78 / 0.44 | 0.29 / 0.19 | 0.18 / 0.13 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| [Watch assembly](https://goalimagebench.github.io/#task-watch-assembly) | 0.08 / 0.04 | 0.24 / 0.08 | 0.02 / 0.03 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| [Study desk](https://goalimagebench.github.io/#task-study-desk) | 0.24 / 0.13 | 0.25 / 0.15 | 0.16 / 0.11 | 0.16 / 0.10 | 0.02 / 0.02 | 0.11 / 0.04 |
+| [Marble run](https://goalimagebench.github.io/#task-marble-run) | 0.22 / 0.14 | 0.18 / 0.12 | 0.27 / 0.11 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| [Spice caddy](https://goalimagebench.github.io/#task-spice-caddy) | 0.44 / 0.28 | 0.38 / 0.14 | 0.21 / 0.09 | 0.17 / 0.10 | 0.00 / 0.00 | 0.00 / 0.02 |
 
 </details>
 
