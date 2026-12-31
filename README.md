@@ -114,6 +114,12 @@ What can you show a robot in a picture that it still struggles to do?
 - **It can be measured.** Partial work earns partial credit.
 - **It is hard.** Tasks where Astra-6.3 High or Opus-5.6 High scores below 0.4 get priority. Any valid score is welcome.
 
+<p align="center">
+  <img src="docs/images/readme/wechat-group.png" width="180" alt="QR code of the Goal Image Bench WeChat group"><br>
+  Here is our WeChat group if you want to join and talk about your task.<br>
+  <sub>This QR code works until January 7, 2027.</sub>
+</p>
+
 ### Get started
 
 You need Linux x86-64, an NVIDIA RTX GPU, Git, uv and Python 3.12. Building and checking a task requires no model account.
