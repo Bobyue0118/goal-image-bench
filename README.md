@@ -16,7 +16,7 @@
   <img src="docs/images/readme/hero.webp" width="100%" alt="On the left, a photo of an assembled spice caddy marked goal. On the right, a sped-up recording of GPT-6.3-Astra building it with two robot arms. The evaluation clock runs to 14:55 and progress ends at 0.54.">
 </p>
 
-Goal Image Bench evaluates **how far** and **how fast** Robot Use Agents (RUAs) can go, given goal images. The agent sees a picture of the finished result and a live view of the table. It has to work out the steps, control the robot and recover from its own mistakes before time runs out.
+**Goal Image Bench is a wall-clock benchmark for goal-image-conditioned manipulation.** It measures how far Robot Use Agents (RUAs) can get and how much wall-clock time they take. The agent sees a picture of the finished result and a live view of the table. It has to work out the steps, control the robot and recover from its own mistakes before time runs out.
 
 ## Task samples
 
@@ -62,7 +62,7 @@ Model thinking, network latency, camera delay and robot motion all count. Simula
   <img src="docs/images/readme/timing-light.webp" width="100%" alt="An illustrative example of the same run on two computers. The fast computer takes 10.5 seconds and the busy computer takes 47.0 seconds. The deployment time is 9.0 seconds on both.">
 </picture>
 
-This principle lets us evaluate long tasks in parallel across many machines while holding every agent to the same real-world clock. Our [evaluation protocol](protocols/deployment-v2.md) defines the rules, and an [early draft of our methodology manuscript](docs/timing.pdf) explains the theory.
+This principle lets us evaluate long tasks in parallel across many machines while measuring wall-clock time fairly for every agent. Our [evaluation protocol](protocols/deployment-v2.md) defines the rules, and an [early draft of our methodology manuscript](docs/timing.pdf) explains the theory.
 
 ## First results
 
@@ -107,7 +107,7 @@ Each cell shows final progress / efficiency, averaged over two runs. Select a ta
 
 What can you show a robot in a picture that it still struggles to do?
 
-**[Join us as a co-author!](CONTRIBUTING.md#join-us-as-a-co-author)** Submit one or more tasks before **January 12, 2027 at 23:59 AoE** (Anywhere on Earth). If we accept at least one of them, you will be listed as a co-author on the Goal Image Bench paper.
+**[Join us as a co-author!](CONTRIBUTING.md#join-us-as-a-co-author)** Submit one or more tasks before **January 13, 2027 at 23:59 AoE** (Anywhere on Earth). If we accept at least one of them, you will be listed as a co-author on the Goal Image Bench paper.
 
 - **The image matters.** The goal is hard to put into words.
 - **It can be solved.** Your own solution scores 1.0 twice.
