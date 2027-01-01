@@ -1,0 +1,75 @@
+diff --git a/src/gib/runtime/dynamics.py b/src/gib/runtime/dynamics.py
+index 8f5ccc7..1f5bad7 100644
+--- a/src/gib/runtime/dynamics.py
++++ b/src/gib/runtime/dynamics.py
+@@ -158,9 +158,70 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
+             for k, row in world.meta.get(kind, {}).items()
+             for link in row.get("attached", ())
+         ]
++        # The remote is wired to three independent, push-on/push-off split channels.
++        from scipy.spatial.transform import Rotation
++
++        lanes = ("red", "gold", "blue")
++        self.buttons = [world.ids["key_" + k] for k in lanes]
++        self.rotors = [prefix + k for prefix in ("sweep_", "seconds_") for k in lanes]
++        self.shafts = [world.ids[name] for name in self.rotors]
++        bodies = world.meta["bodies"]
++        self.polar = np.array([bodies[name]["inertia"][2][2] for name in self.rotors])
++        home = world.state.body_q.numpy()
++        self.seats = home[self.buttons, :3].copy()
++        self.axes = Rotation.from_quat(home[self.shafts, 3:]).apply([0, 0, 1])
++        self.latched = np.zeros(len(lanes), dtype=bool)
++        self.down = self.latched.copy()
+         super().__init__(model, **kwargs)
+
++    def save_state(self):
++        return dict(latched=self.latched.copy(), down=self.down.copy())
++
++    def restore_state(self, state):
++        self.latched[:] = state["latched"]
++        self.down[:] = state["down"]
++
++    def step(self, state_in, state_out, control, contacts, dt, **kwargs):
++        # Apply loads to the instrument only. Newton integrates every body.
++        pose = state_in.body_q.numpy()
++        velocity = state_in.body_qd.numpy()
++        wrench = state_in.body_f.numpy()
++        p, v = pose[self.buttons], velocity[self.buttons]
++        stroke = self.seats - p[:, :3]
++        self.latched ^= (stroke[:, 2] >= 0.006) & ~self.down
++        self.down[:] = (stroke[:, 2] >= 0.006) | (self.down & (stroke[:, 2] > 0.004))
++        # A guide bushing, a gravity-preloaded return spring and a 3 mm detent.
++        stroke[:, 2] -= 0.003 * self.latched
++        load = stroke * [18000, 18000, 850] - v[:, :3] * [46, 46, 14]
++        load[:, 2] += 0.075 * 9.81
++        torque = -10 * np.sign(p[:, 6:7]) * p[:, 3:6] - 0.014 * v[:, 3:]
++        # Tachometer feedback on each shaft. Braking sets the speed demand
++        # to zero, leaving the final angle entirely up to the press timing.
++        speed = np.where(self.latched, 0.0, -2 * np.pi)
++        error = np.r_[speed, speed / 30] - (velocity[self.shafts, 3:] * self.axes).sum(axis=1)
++        motor = (250 * self.polar * error)[:, None] * self.axes
++        ids = self.buttons + self.shafts
++        original = wrench[ids]
++        wrench[self.buttons, :3] += load
++        wrench[self.buttons, 3:] += torque
++        wrench[self.shafts, 3:] += motor
++        try:
++            super().step(state_in, state_out, control, contacts, dt, **kwargs)
++        finally:
++            wrench[ids] = original
++
+     def _init_flexes(self, model, spec, shape_mapping, particles):
++        # Two points on each axle form a bearing with one free twist.
++        for name in self.rotors:
++            for z in (-0.012, 0.012):
++                pin = spec.add_equality(objtype=mujoco.mjtObj.mjOBJ_BODY)
++                pin.type = mujoco.mjtEq.mjEQ_CONNECT
++                pin.active = True
++                pin.name1 = name
++                pin.name2 = "world"
++                pin.data[:3] = (0, 0, z)
++                pin.solref = [0.004, 1.0]
++                pin.solimp = [0.99, 0.999, 0.0001, 0.5, 2.0]
+         # CPU contacts and surface constraints share MuJoCo's precompiled arena.
+         if self.cloth:
+             spec.memory = CONTACT_ARENA_BYTES
