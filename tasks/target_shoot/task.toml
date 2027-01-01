@@ -12,3 +12,6 @@ goals = ["goal", "range"]
 [simulator]
 base_sha256 = "2625d15d4ab7ea4b4be47136627d067181c6627bec2ba526ab91c5823b6997a2"
 patch_sha256 = "b2172b83c4897481e8d3c4e0d9b865e617d4467a754b57d4bd4516603ec6e9d1"
+
+[submission]
+evaluation = "270102-014150-target_shoot-eval-codex-88dd6a95c843"
