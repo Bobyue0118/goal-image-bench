@@ -1,0 +1,93 @@
+diff --git a/src/gib/runtime/dynamics.py b/src/gib/runtime/dynamics.py
+index 8f5ccc7..e824edf 100644
+--- a/src/gib/runtime/dynamics.py
++++ b/src/gib/runtime/dynamics.py
+@@ -158,9 +158,88 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
+             for k, row in world.meta.get(kind, {}).items()
+             for link in row.get("attached", ())
+         ]
++        self.range_mode = all(name in world.ids for name in ("button", "projectile", "target_red", "target_gold", "target_blue"))
++        if self.range_mode:
++            from scipy.spatial.transform import Rotation
++
++            self.target_ids = [world.ids["target_" + name] for name in ("red", "gold", "blue")]
++            self.button_id = world.ids["button"]
++            self.projectile_id = world.ids["projectile"]
++            self.target_polar = np.array([world.meta["bodies"]["target_" + name]["inertia"][2][2] for name in ("red", "gold", "blue")])
++            home = world.state.body_q.numpy()
++            self.button_seat = home[self.button_id, :3].copy()
++            self.projectile_start = home[self.projectile_id, :3].copy()
++            self.target_axes = Rotation.from_quat(home[self.target_ids, 3:]).apply([0, 0, 1])
++            self.launched = False
++            self.launch_elapsed = 0.0
++            self.launch_speed = 0.0
+         super().__init__(model, **kwargs)
+
++    def save_state(self):
++        if not self.range_mode:
++            return {}
++        return dict(launched=self.launched, launch_elapsed=self.launch_elapsed, launch_speed=self.launch_speed)
++
++    def restore_state(self, state):
++        if self.range_mode:
++            self.launched = bool(state["launched"])
++            self.launch_elapsed = float(state["launch_elapsed"])
++            self.launch_speed = float(state["launch_speed"])
++
++    def step(self, state_in, state_out, control, contacts, dt, **kwargs):
++        if not self.range_mode:
++            return super().step(state_in, state_out, control, contacts, dt, **kwargs)
++        from scipy.spatial.transform import Rotation
++
++        pose = state_in.body_q.numpy()
++        velocity = state_in.body_qd.numpy()
++        wrench = state_in.body_f.numpy()
++        button_pose = pose[self.button_id]
++        button_velocity = velocity[self.button_id]
++        depth = max(0.0, float(self.button_seat[2] - button_pose[2]))
++        if not self.launched and depth >= 0.0015:
++            self.launched = True
++            self.launch_speed = min(8.8, 3.2 + 400.0 * depth) if depth > 0.001 else 0.0
++            self.launch_elapsed = 0.0
++        # The button is guided in X/Y and returns to its seat after the press.
++        button_load = (self.button_seat - button_pose[:3]) * [18000, 18000, 850] - button_velocity[:3] * [46, 46, 14]
++        button_load[2] += 0.085 * 9.81
++        ball_pose = pose[self.projectile_id]
++        ball_velocity = velocity[self.projectile_id]
++        ball_load = np.array([0.0, 0.0, 0.0])
++        if not self.launched:
++            ball_load = (self.projectile_start - ball_pose[:3]) * 1200 - ball_velocity[:3] * 35
++            ball_load[2] += 0.018 * 9.81
++        elif self.launch_elapsed < 0.024:
++            impulse_force = 0.018 * self.launch_speed / 0.024
++            ball_load[1] += impulse_force
++            self.launch_elapsed += dt
++        self.target_axes = Rotation.from_quat(pose[self.target_ids, 3:]).apply([0, 0, 1])
++        desired = 2 * np.pi / 6.4
++        angular = (velocity[self.target_ids, 3:] * self.target_axes).sum(axis=1)
++        motor = (220 * self.target_polar * (desired - angular))[:, None] * self.target_axes
++        ids = [self.button_id, self.projectile_id, *self.target_ids]
++        original = wrench[ids].copy()
++        wrench[self.button_id, :3] += button_load
++        wrench[self.projectile_id, :3] += ball_load
++        wrench[self.target_ids, 3:] += motor
++        try:
++            super().step(state_in, state_out, control, contacts, dt, **kwargs)
++        finally:
++            wrench[ids] = original
++
+     def _init_flexes(self, model, spec, shape_mapping, particles):
++        if self.range_mode:
++            for name in ("target_red", "target_gold", "target_blue"):
++                for z in (-0.030, 0.030):
++                    pin = spec.add_equality(objtype=mujoco.mjtObj.mjOBJ_BODY)
++                    pin.type = mujoco.mjtEq.mjEQ_CONNECT
++                    pin.active = True
++                    pin.name1 = name
++                    pin.name2 = "world"
++                    pin.data[:3] = (0, 0, z)
++                    pin.solref = [0.004, 1.0]
++                    pin.solimp = [0.99, 0.999, 0.0001, 0.5, 2.0]
+         # CPU contacts and surface constraints share MuJoCo's precompiled arena.
+         if self.cloth:
+             spec.memory = CONTACT_ARENA_BYTES
