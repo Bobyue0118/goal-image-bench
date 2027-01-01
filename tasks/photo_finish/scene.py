@@ -1,4 +1,4 @@
-"""A three-lane split stopwatch with a wired stop/run console."""
+"""A three-lane racing stopwatch with one latching stop switch per lane."""
 
 import numpy as np
 from instrument import dial, stand

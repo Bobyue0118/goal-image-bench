@@ -1,12 +1,12 @@
 diff --git a/src/gib/runtime/dynamics.py b/src/gib/runtime/dynamics.py
-index 8f5ccc7..1f5bad7 100644
+index 8f5ccc7..5719018 100644
 --- a/src/gib/runtime/dynamics.py
 +++ b/src/gib/runtime/dynamics.py
-@@ -158,9 +158,70 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
+@@ -158,9 +158,77 @@ class _FlexSolver(nt.solvers.SolverMuJoCo):
              for k, row in world.meta.get(kind, {}).items()
              for link in row.get("attached", ())
          ]
-+        # The remote is wired to three independent, push-on/push-off split channels.
++        # Three independent stop switches. A fresh episode starts with all three armed.
 +        from scipy.spatial.transform import Rotation
 +
 +        lanes = ("red", "gold", "blue")
@@ -19,15 +19,15 @@ index 8f5ccc7..1f5bad7 100644
 +        self.seats = home[self.buttons, :3].copy()
 +        self.axes = Rotation.from_quat(home[self.shafts, 3:]).apply([0, 0, 1])
 +        self.latched = np.zeros(len(lanes), dtype=bool)
-+        self.down = self.latched.copy()
++        self.pawl = self.latched.copy()
          super().__init__(model, **kwargs)
 
 +    def save_state(self):
-+        return dict(latched=self.latched.copy(), down=self.down.copy())
++        return dict(latched=self.latched.copy(), pawl=self.pawl.copy())
 +
 +    def restore_state(self, state):
 +        self.latched[:] = state["latched"]
-+        self.down[:] = state["down"]
++        self.pawl[:] = state["pawl"]
 +
 +    def step(self, state_in, state_out, control, contacts, dt, **kwargs):
 +        # Apply loads to the instrument only. Newton integrates every body.
@@ -36,12 +36,19 @@ index 8f5ccc7..1f5bad7 100644
 +        wrench = state_in.body_f.numpy()
 +        p, v = pose[self.buttons], velocity[self.buttons]
 +        stroke = self.seats - p[:, :3]
-+        self.latched ^= (stroke[:, 2] >= 0.006) & ~self.down
-+        self.down[:] = (stroke[:, 2] >= 0.006) | (self.down & (stroke[:, 2] > 0.004))
++        # The first 6 mm stroke cuts the drive permanently. On release, a
++        # pawl slides under the returning plunger at the 3 mm detent.
++        self.latched |= stroke[:, 2] >= 0.006
++        self.pawl |= self.latched & (stroke[:, 2] <= 0.00315)
 +        # A guide bushing, a gravity-preloaded return spring and a 3 mm detent.
 +        stroke[:, 2] -= 0.003 * self.latched
 +        load = stroke * [18000, 18000, 850] - v[:, :3] * [46, 46, 14]
 +        load[:, 2] += 0.075 * 9.81
++        # Compliant one-sided stop with 0.15 mm clearance. A second contact
++        # can load the pawl, but cannot re-arm the switch or change the time.
++        compression = stroke[:, 2] - 0.00015
++        support = np.maximum(0, 24000 * compression - 38 * v[:, 2])
++        load[:, 2] += np.where(self.pawl & (compression > 0), support, 0)
 +        torque = -10 * np.sign(p[:, 6:7]) * p[:, 3:6] - 0.014 * v[:, 3:]
 +        # Tachometer feedback on each shaft. Braking sets the speed demand
 +        # to zero, leaving the final angle entirely up to the press timing.
