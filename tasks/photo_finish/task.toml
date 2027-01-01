@@ -11,3 +11,6 @@ goals = ["finish", "dial"]
 [simulator]
 base_sha256 = "2625d15d4ab7ea4b4be47136627d067181c6627bec2ba526ab91c5823b6997a2"
 patch_sha256 = "751683961293811d1107dd8285af2f5fb7a48920b98bd6feb07399887412d76c"
+
+[submission]
+evaluation = "270101-215922-photo_finish-eval-codex-f0f27df7f67d"
