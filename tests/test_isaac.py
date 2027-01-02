@@ -22,7 +22,7 @@ class IsaacTest(unittest.TestCase):
 
         scene = Scene()
         scene.box(
-            "marker", (0.045, 0.045, 0.006), xyz=(0.19, 0.045, 0.003), mass=0.1, color=(0.04, 0.9, 0.04)
+            "marker", (0.018, 0.018, 0.001), xyz=(0.08, 0.25, 0.0005), mass=0.1, color=(0.04, 0.9, 0.04)
         )
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "world"
         layouts = compile_scene(root, "franka", {"initial": scene})
@@ -37,11 +37,11 @@ class IsaacTest(unittest.TestCase):
                 world.place(q, layouts["initial"])
                 rgb, wrist = sensor.capture(robot["camera"], settle=True)
                 self.assertEqual(rgb.shape, (720, 960, 3))
-                self.assertEqual(wrist.shape, (720, 720, 3))
+                self.assertEqual(wrist.shape, (1080, 1920, 3))
                 r, g, b = wrist.astype(float).transpose(2, 0, 1)
                 y, x = np.where((g > 2 * r) & (g > 2 * b) & (g > 60))
                 c, rotation = solver.wrist_camera_pose(q[:7])
-                p = rotation.T @ ([0.19, 0.045, 0.006] - c)
+                p = rotation.T @ ([0.08, 0.25, 0.001] - c)
                 uv = p[:2] / p[2] * [lens["fx"], lens["fy"]] + [lens["cx"], lens["cy"]]
                 np.testing.assert_allclose([x.mean() + 0.5, y.mean() + 0.5], uv, atol=2)
 

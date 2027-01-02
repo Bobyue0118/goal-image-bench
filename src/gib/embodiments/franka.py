@@ -7,24 +7,24 @@ from pydantic import Field
 from scipy.spatial.transform import Rotation
 from simple_rua.tools.catalog import Arguments, ToolSpec
 from yam_arena.rig import Camera, Lens
-from yam_arena.urdf import forward_kinematics
 
 from .base import Embodiment, kinematic_tools, waypoints
 
 
 @cache
 def wrist():
-    from gib.stations.camera import ASSETS
-
-    # The existing RealSense housing uses +X forward, +Y left, +Z up.
-    # Express the optical frame in panda_hand, the parent of the TCP.
-    link = forward_kinematics(ASSETS / "panda.urdf", {}, root="panda_hand")["camera_link"]
-    axes = link[:3, :3] @ np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]])
+    # The virtual RGB pinhole sits on the lens row, midway between the fingers.
+    # In panda_hand coordinates, OpenGL +X points along hand +Y.
+    tilt = np.deg2rad(32)
+    c, s = np.cos(tilt), np.sin(tilt)
+    axes = [[0, c, s], [1, 0, 0], [0, s, -c]]
+    # Nominal D415 RGB field of view, without lens distortion.
+    fx, fy = [960, 540] / np.tan(np.deg2rad([69, 42]) / 2)
     return Camera(
-        tuple(link[:3, 3]),
+        (0.0465, 0.0, 0.036),
         tuple(Rotation.from_matrix(axes).as_quat()),
         "opengl",
-        Lens(375, 375, 360, 360, 720, 720),
+        Lens(fx, fy, 960, 540, 1920, 1080),
     )
 
 
