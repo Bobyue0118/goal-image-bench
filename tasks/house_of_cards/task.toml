@@ -1,0 +1,9 @@
+[task]
+id = "house_of_cards"
+name = "Build a two-tier house of seven playing cards"
+version = "1.0.0"
+station = "dual_yam"
+time_limit_s = 900
+
+[images]
+goals = ["goal", "from_left", "from_right"]
