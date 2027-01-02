@@ -667,7 +667,7 @@ class Admission(unittest.TestCase):
         for cmd, cached, expected in (("eval", False, 1), ("eval", True, 0), ("verify", True, 1)):
             out = self.run.parent / f"{cmd}-{cached}"
             out.mkdir()
-            args = SimpleNamespace(cmd=cmd, git_commit=self.sha, verification=None)
+            args = SimpleNamespace(cmd=cmd, git_commit=self.sha, verification=None, video=False)
             if not cached:
                 write_json(self.run / "verification.json", dict(self.verification, time_limit_s=40))
             else:
@@ -802,7 +802,9 @@ class Admission(unittest.TestCase):
         ):
             out = self.run.parent / f"{cmd}-{warning.name}"
             out.mkdir()
-            args = SimpleNamespace(cmd=cmd, git_commit=self.sha, verification=self.run, session=session)
+            args = SimpleNamespace(
+                cmd=cmd, git_commit=self.sha, verification=self.run, session=session, video=False
+            )
             with (
                 self.subTest(cmd=cmd, warning=warning),
                 chdir(out),  # Keep MuJoCo's native warning log inside the test directory.
