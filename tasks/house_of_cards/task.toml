@@ -7,3 +7,6 @@ time_limit_s = 900
 
 [images]
 goals = ["goal", "from_left", "from_right"]
+
+[submission]
+evaluation = "270103-020415-house_of_cards-eval-codex-580d22be3b29"
