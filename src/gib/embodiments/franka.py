@@ -1,9 +1,31 @@
 import json
+from dataclasses import asdict
+from functools import cache
 
+import numpy as np
 from pydantic import Field
+from scipy.spatial.transform import Rotation
 from simple_rua.tools.catalog import Arguments, ToolSpec
+from yam_arena.rig import Camera, Lens
+from yam_arena.urdf import forward_kinematics
 
-from .base import Embodiment, PoseIK, waypoints
+from .base import Embodiment, kinematic_tools, waypoints
+
+
+@cache
+def wrist():
+    from gib.stations.camera import ASSETS
+
+    # The existing RealSense housing uses +X forward, +Y left, +Z up.
+    # Express the optical frame in panda_hand, the parent of the TCP.
+    link = forward_kinematics(ASSETS / "panda.urdf", {}, root="panda_hand")["camera_link"]
+    axes = link[:3, :3] @ np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]])
+    return Camera(
+        tuple(link[:3, 3]),
+        tuple(Rotation.from_matrix(axes).as_quat()),
+        "opengl",
+        Lens(375, 375, 360, 360, 720, 720),
+    )
 
 
 class Grip(Arguments):
@@ -16,13 +38,23 @@ class Franka(Embodiment):
         "move_l": ToolSpec(waypoints(7), "Straight TCP segments [x,y,z,qw,qx,qy,qz], metres.", True),
         "move_xyzyaw": ToolSpec(waypoints(4), "Top-down TCP segments [x,y,z,yaw_degrees], metres.", True),
         "gripper": ToolSpec(Grip, "Set total finger gap in metres.", True),
-        "solve_ik": ToolSpec(PoseIK, "TCP IK without motion. Use yaw in degrees or quat_wxyz."),
+        **kinematic_tools(7),
     }
 
     def describe(self, world):
         from gib.stations.camera import ASSETS
 
-        return json.loads((ASSETS / "rig.json").read_text())["robot"]
+        robot = json.loads((ASSETS / "rig.json").read_text())["robot"]
+        robot["description"] += (
+            " Only the external view is attached. Each observation and goal has a synchronized "
+            "wrist_image_path in ../obs/wrist/ with the same filename. Open it with view_image or Python."
+        )
+        robot["tcp_offset_m"] = [0, 0, 0.1034]
+        robot["wrist_cameras"] = {"wrist": dict(parent="panda_hand", **asdict(wrist()))}
+        return robot
+
+    def wrists(self, world):
+        return {"wrist": (world.links["panda_hand"], wrist())}
 
     def external(self):
         return self.describe(None)["camera"]

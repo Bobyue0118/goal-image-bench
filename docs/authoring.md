@@ -31,7 +31,9 @@ Use `from gib.sdk import Scene, Camera`. All asset positions are in metres relat
 
 Check the [asset scale and task name](../CONTRIBUTING.md#asset-scale-and-task-names) before recording evidence. Default flexible assets preserve rest edge lengths across layouts within 2%. Stationary pins stay put.
 
-The YAM frame combines a 1280×720 external view and two 640×360 wrist views below it. Franka uses its original 960×720 external observation. Keep all raw views at station calibration and native resolution. The agent can crop or zoom its own copies. Only goal layouts may override the external camera. Calibration is supplied in robot.camera for live observations and robot.goal_cameras for goals in attachment order. The sandbox camera module projects points using the live external view.
+Dual YAM combines a 1280×720 external view and two 640×360 wrist views below it. Franka returns the original 960×720 external image. Its synchronized 720×720 wrist image is available separately at `wrist_image_path`. The model can open this file with `view_image` or Python. Preview writes the optional views under the run's `images/wrist/` directory. Only the primary images belong in the submitted task.
+
+Keep all raw views at station calibration and native resolution. The agent can crop or zoom its own copies. Only goal layouts may override the external camera. Calibration is supplied in `robot.camera` for live observations, `robot.goal_cameras` for goals in attachment order and `robot.wrist_cameras` for the fixed mounts. The sandbox `camera` module projects points using the live external view.
 
 The robot can review a goal with `observe_goal(index=2)` or `observe_goal(label="detail")`. Use one selector. Indexing starts at 1 and omitting the selector returns the first goal. Each reply includes the label, 1-based index, image path and external calibration. Attachment order is independent of the number of physical cameras in a live observation. Choose labels that make the relationship between multiple views or stages clear.
 

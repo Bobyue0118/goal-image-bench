@@ -97,7 +97,7 @@ The author sets the time limit for everyone. Use the same assets across views. U
 
 Use goal images to make the required outcome unambiguous. Every task **must include at least one full-frame goal image of the final state**. It must use exactly the same view as `observe()` with the robot at home. Use `Scene(camera=None)` at the station's native resolution. Franka shows the fixed external view. Dual YAM combines the fixed external view and both wrist views in one image. Close-ups and intermediate goals are optional and cannot replace this image.
 
-If that image uniquely specifies the goal, stop. One image of a study desk is enough when it shows where everything belongs. If a materially different, incorrect result would look the same, add only the views needed to tell them apart. For a different angle, change only the external camera. Both YAM wrist mounts stay fixed.
+If that image uniquely specifies the goal, stop. One image of a study desk is enough when it shows where everything belongs. If a materially different, incorrect result would look the same, add only the views needed to tell them apart. For a different angle, change only the external camera. All wrist mounts stay fixed. Franka's optional wrist views are generated automatically for the model. Submit the original 960×720 external images for Franka.
 
 Use an intermediate goal only when the final state hides a required object, position or condition. If tools must occupy specific slots in a closed drawer, show the closed drawer as the final goal. Add just one image of the open drawer with the tools in place and label it **intermediate**.
 

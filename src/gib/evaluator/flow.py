@@ -77,7 +77,7 @@ def run_episode(run, p, entry, *, requests=None, live=None, schema=FORMAT):
         save_images(env.spec, run / "obs", keys=("goal",))
         harness = evidence = model = effort = None
         if live is not None:
-            prepare_sandbox(run, env.spec.robot["camera"])
+            prepare_sandbox(run, env.spec.robot)
             evidence = live.session.start(run, stack)
             harness = evidence.harness
             agent, policy, model, effort = harness.name, None, harness.model, harness.effort
@@ -85,7 +85,7 @@ def run_episode(run, p, entry, *, requests=None, live=None, schema=FORMAT):
         else:
             agent, policy = "scripted", "gib.agents.replay:replay"
             if any(c.get("tool") == "run" for g in requests for c in g["calls"]):
-                prepare_sandbox(run, env.spec.robot["camera"])
+                prepare_sandbox(run, env.spec.robot)
             write_json(trace / "input.json", dict(schema=schema, requests=requests))
             if schema == STREAM:
                 write_json(trace / "adapter.json", dict(version=1, harness="replay"))
